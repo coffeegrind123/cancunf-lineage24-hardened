@@ -35,6 +35,11 @@ tar -C "$overlay" -cf - . | docker run --rm -i --name lineage-debug-sign --memor
     -v "$VOL":/lin -e NAME="$name" "$IMAGE" bash -c '
     set -euo pipefail
     K=/lin/keys
+    # releasetools temp files go to the build disk, not the container /tmp on
+    # the nearly full C: (see sign.sh)
+    export TMPDIR=/lin/tmp/$(hostname)
+    rm -rf "$TMPDIR" && mkdir -p "$TMPDIR"
+    trap '"'"'rm -rf "$TMPDIR"'"'"' EXIT
     cd /lin/src
     [ -s "$K/releasekey.pk8" ] || { echo "no release keys in $K; run build/keys.sh" >&2; exit 1; }
 
