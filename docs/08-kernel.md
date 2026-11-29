@@ -68,7 +68,11 @@ The ROM currently ships YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05
 ## Building
 
 - In the capped build container on the build disk (CLAUDE.md exception, extended to this kernel on 2026-11-07).
-- Use DragonHeart's `build.config.cancunf` with the clang toolchain it pins.
+- [`build/kernel.sh`](../build/kernel.sh) builds it with the clang DragonHeart's `kramel.sh` pins (LineageOS `clang-r416183b`), source and output in `/lin/kernel`, then compares the module set with the prebuilt.
+- **Defconfig: `dragonheart-frozen_defconfig`, not `dragonheart_defconfig`** (checked 2026-11-29). The shipped prebuilt's `/proc/config.gz` matches the frozen defconfig except for 3 options (`MMI_RELAY`, the default zram compressor). `dragonheart_defconfig`, which `build.config.cancunf` and `kramel.sh` default to, differs from the shipped kernel in 314 options: it turns off `CFI_CLANG`, `SHADOW_CALL_STACK`, `UBSAN` (bounds, trap), `KASAN` (HW tags) and `KFENCE`, and drops other SoCs' drivers. Building from it would remove hardening the phone runs today.
+- **First build (2026-11-29, `dragonheart_defconfig`, before the finding above):** 993 s in the capped container, 325 modules. Every one of the prebuilt's 324 unique modules (173 `vendor_dlkm`, 176 in the `vendor_boot` `dlkm.cpio`, 25 in both) was built; only `log_store.ko` was extra. So there's no binary-only module.
+- **Frozen build (2026-11-29, `dragonheart-frozen_defconfig`):** 719 s, 573 modules. All 324 shipped modules are built; the 249 extras are other MediaTek SoCs' drivers (MT6789, MT6833, ...) the device never loads. Its `.config` matches the phone's `/proc/config.gz` except for the same 3 options. `CONFIG_IKHEADERS` needs `cpio`, which the ROM image lacks, so the kernel builds in `lineage-kernel:24` ([`build/Dockerfile.kernel`](../build/Dockerfile.kernel): the ROM image plus `cpio`).
+- **Next:** a one-off `fastboot boot` of our kernel in the phone's current boot image (nothing flashed), then a fork of `device_motorola_cancunf-kernel` holding our `Image.gz`, `dtb`, `dtbo.img` and modules, and a ROM build from it.
 - **Outputs:** `Image.gz`, `dtb`, `dtbo.img`, `vendor_dlkm` modules, and the `vendor_boot` dlkm cpio. These go into our own fork of `device_motorola_cancunf-kernel`, which the local manifest then points at instead of YAAP's.
 - Building in-tree through LineageOS `kernel.mk` is the later alternative.
 
