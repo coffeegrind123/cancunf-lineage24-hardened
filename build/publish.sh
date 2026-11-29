@@ -118,35 +118,42 @@ if gh release view "$tag" -R "$REPO" >/dev/null 2>&1; then
     echo "release $tag already exists" >&2; exit 1
 fi
 
-# 1. Release. gh needs local files, so stage the OTAs out of the build volume.
-mkdir -p "$STAGE"
-while IFS=$'\t' read -r path name size sha; do
-    s=$STAGE/$name
-    staged+=("$s")
-    vol -e P="$path" "$IMAGE" bash -c 'cat "$P"' > "$s"
-    [ "$(sha256sum "$s" | cut -d' ' -f1)" = "$sha" ] || { echo "staged $name does not match" >&2; exit 1; }
-done <<<"$assets"
-
+# 1. Release, as a draft until every asset is uploaded and verified. gh needs
+# local files, so each OTA is staged out of the build volume, uploaded and
+# deleted before the next: STAGE is on C:, whose free space is short (a full
+# C: once made Docker's disk read-only, 2026-11-29), so it never holds more
+# than one asset.
 build_line=$(head -1 <<<"$facts")
 field() { python3 -I -c 'import json,sys; print(json.loads(sys.argv[1])[sys.argv[2]])' "$build_line" "$1"; }
 version=$(field version); sdk=$(field sdk); patch=$(field patch)
 sums=$(awk -F'\t' '{ printf "- `%s`: `%s`\n", $2, $4 }' <<<"$assets")
 
-gh release create "$tag" -R "$REPO" --title "LineageOS $version for cancunf ($id)" \
+gh release create "$tag" -R "$REPO" --draft --title "LineageOS $version for cancunf ($id)" \
     --notes "Signed OTAs for the moto g54 5G (cancunf). Install with the Updater, or the full OTA from recovery. An \`-incr-<build>\` package updates only from that build.
 
 - Build: \`$id\`, Android SDK $sdk, security patch $patch
 
 SHA-256:
-$sums" "${staged[@]}"
-rm -f "${staged[@]}"
-staged=()
+$sums"
+
+mkdir -p "$STAGE"
+while IFS=$'\t' read -r path name size sha; do
+    s=$STAGE/$name
+    staged=("$s")
+    vol -e P="$path" "$IMAGE" bash -c 'cat "$P"' > "$s"
+    [ "$(sha256sum "$s" | cut -d' ' -f1)" = "$sha" ] || { echo "staged $name does not match" >&2; exit 1; }
+    gh release upload "$tag" -R "$REPO" "$s"
+    rm -f "$s"
+    staged=()
+done <<<"$assets"
 
 while IFS=$'\t' read -r path name size sha; do
-    remote=$(gh api "repos/$REPO/releases/tags/$tag" --jq ".assets[] | select(.name==\"$name\") | \"\(.size) \(.digest)\"")
+    # gh release view, not the releases/tags API, which does not return drafts
+    remote=$(gh release view "$tag" -R "$REPO" --json assets --jq ".assets[] | select(.name==\"$name\") | \"\(.size) \(.digest)\"")
     [ "$remote" = "$size sha256:$sha" ] || { echo "uploaded $name does not match: $remote" >&2; exit 1; }
     echo "verified asset $name"
 done <<<"$assets"
+gh release edit "$tag" -R "$REPO" --draft=false --latest
 
 # 2. Feed: a single-commit branch holding only the feed files.
 repo=$work/repo
