@@ -44,6 +44,13 @@ SWAP=${SWAP:-12g}
 CPUS=${CPUS:-6}
 JOBS=${JOBS:-6}
 DEFCONFIG=${DEFCONFIG:-dragonheart-frozen_defconfig}
+# Options turned off on top of the defconfig. The shipped YAAP modules were
+# built without these: none imports irq-dbg.ko (mt_irq_dump_status) or
+# blocktag.ko (*_mtk_biolog_*), and neither module ships. With them on, our
+# mtk-cmdq-drv-ext and ufs-mediatek-mod need modules that are not in the
+# vendor_boot ramdisk, first-stage init dies and the kernel panics
+# ("Attempted to kill init", 2026-11-29, pstore dmesg-ramoops).
+CONFIG_OFF=${CONFIG_OFF:-MTK_IRQ_DBG MTK_IRQ_DBG_LEGACY MTK_BLOCK_IO_TRACER}
 MODE=${1:-build}
 here=$(dirname "$0")
 
@@ -55,7 +62,7 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
 fi
 
 docker run --rm --name lineage-kernel --memory="$MEM" --memory-swap="$SWAP" --cpus="$CPUS" \
-    --cpu-shares=256 -e MODE="$MODE" -e JOBS="$JOBS" -e DEFCONFIG="$DEFCONFIG" -v "$VOL":/lin "$IMAGE" bash -c '
+    --cpu-shares=256 -e MODE="$MODE" -e JOBS="$JOBS" -e DEFCONFIG="$DEFCONFIG" -e CONFIG_OFF="$CONFIG_OFF" -v "$VOL":/lin "$IMAGE" bash -c '
     set -euo pipefail
     K=/lin/kernel
     SRC=$K/src
@@ -73,6 +80,12 @@ docker run --rm --name lineage-kernel --memory="$MEM" --memory-swap="$SWAP" --cp
         echo "kernel $(make -s kernelversion) at $(git rev-parse --short HEAD), $($K/clang/bin/clang --version | head -1)"
         echo "defconfig: $DEFCONFIG"
         nice -n 19 make "${MAKE[@]}" "$DEFCONFIG"
+        for o in $CONFIG_OFF; do scripts/config --file "$OUT/.config" -d "$o"; done
+        nice -n 19 make "${MAKE[@]}" olddefconfig
+        for o in $CONFIG_OFF; do
+            if grep -q "^CONFIG_$o=" "$OUT/.config"; then echo "CONFIG_$o is still set" >&2; exit 1; fi
+        done
+        echo "turned off: $CONFIG_OFF"
         nice -n 19 make -j"$JOBS" "${MAKE[@]}"
         nice -n 19 make -j"$JOBS" "${MAKE[@]}" modules
         rm -rf "$OUT/modules" "$DIST"
@@ -143,6 +156,36 @@ while i + 110 <= len(d) and d[i:i+6] in (b\"070701\", b\"070702\"):
     ( cd "$PRE" && find . -path ./.git -prune -o -type f -print | sort ) > "$t/tree_pre"
     ( cd "$P" && find . -type f | sort ) > "$t/tree_ours"
     if ! diff "$t/tree_pre" "$t/tree_ours"; then echo "prebuilt tree layout differs" >&2; exit 1; fi
+    # Every symbol a shipped module imports must come from vmlinux or another
+    # shipped module; first-stage init dies on the first module that cannot load.
+    python3 - "$OUT/Module.symvers" "$K/clang/bin/llvm-nm" "$P" <<EOF2
+import os, subprocess, sys, tempfile
+symvers, nm, p = sys.argv[1:4]
+exp = {}
+for l in open(symvers):
+    f = l.rstrip("\n").split("\t"); exp[f[1]] = f[2]
+mod_of = {s: m.split("/")[-1] + ".ko" for s, m in exp.items() if m != "vmlinux"}
+t = tempfile.mkdtemp()
+subprocess.run("cd %s && lz4 -dc %s/modules/vendor_boot/dlkm.cpio | cpio -id --quiet" % (t, p), shell=True, check=True)
+kos = [os.path.join(t, "lib/modules", f) for f in os.listdir(t + "/lib/modules") if f.endswith(".ko")]
+kos += [os.path.join(p, "modules/vendor_dlkm", f) for f in os.listdir(p + "/modules/vendor_dlkm")]
+shipped = {os.path.basename(k) for k in kos}
+bad = []
+for k in kos:
+    for line in subprocess.run([nm, "-u", k], capture_output=True, text=True).stdout.splitlines():
+        w = line.split()
+        if len(w) != 2 or w[0] != "U":
+            continue
+        s = w[1]
+        if exp.get(s) == "vmlinux":
+            continue
+        if mod_of.get(s) not in shipped:
+            bad.append("%s needs %s from %s" % (os.path.basename(k), s, mod_of.get(s, "nothing")))
+for b in bad:
+    print("UNRESOLVED: " + b)
+sys.exit(1 if bad else 0)
+EOF2
+    echo "symbol closure: every shipped module import resolves"
     echo "PACKAGE OK: $P ($(wc -l < "$t/tree_ours") files, dlkm.cpio $(wc -l < "$t/cpio_ours") entries)"
     rm -rf "$t"
 '

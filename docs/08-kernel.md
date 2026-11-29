@@ -101,6 +101,28 @@ The ROM currently ships YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05
 - **Fastboot mode wipes the pstore console** (checked 2026-11-29): a marker written on build 25, then `adb reboot bootloader` and about an hour in fastboot mode, then `fastboot reboot`. Afterwards `console-ramoops-0` was gone and the pmsg marker wasn't found. A normal reboot keeps both (above). Every failed boot so far was recovered through the bootloader menu, so the empty pstore after them proves nothing.
 - **YAAP's prebuilt is the same source as our build 27:** its commit "Update prebuilts 202605051211" records "Kernel HEAD: d54ae6168657". So the differences (half the module-facing symbol CRCs, and a hang for ours) come from how it was built, not from the source. At that commit `kramel.sh` names `dragonheart_defconfig`, but the shipped kernel's config is the frozen one, so YAAP's build was driven differently from both `kramel.sh`'s default and ours.
 - **DragonHeart's own script reproduces our build, not YAAP's** (2026-11-29). `kramel.sh img mod` at `d54ae6168657`, set to the frozen defconfig, in the same capped container, gives a 16,762,904-byte `Image.gz` (ours: 16,757,140; YAAP's: 14,717,812). It has **0 of 17,790** exported symbol CRCs different from our build, and the same 1127 of 2243 mismatches against YAAP's modules. So the published source at that commit, built the published way, doesn't reproduce the kernel YAAP ships. YAAP's build had changes that were never committed (the struct definitions differ while the config and recorded commit match), and the kernel the public source produces hangs on this phone. DragonHeart publishes no binary releases to compare against.
+- **The bootloader does fall back by itself** (2026-11-29): with build 27 in slot A and the phone left untouched, it went offline at 18:03:34 and was back on build 25 in slot B at 18:07:09 (215 s), without the bootloader menu. Earlier tests were simply interrupted too soon. A watcher script saved pstore and `expdb` straight away.
+
+### Root cause (2026-11-29): an incomplete module set, not the kernel
+
+pstore held `dmesg-ramoops-0`, our kernel's panic record. It booted normally to 0.557 s, then:
+
+```
+mtk_cmdq_drv_ext: Unknown symbol mt_irq_dump_status (err -2)
+Kernel panic - not syncing: Attempted to kill init! exitcode=0x00007f00
+```
+
+First-stage init couldn't load `mtk-cmdq-drv-ext.ko` from the vendor_boot ramdisk, so init exited and the kernel panicked. A check of every symbol each shipped module imports against what vmlinux and the other shipped modules export found two providers that are built but not shipped:
+
+| Missing module | Symbols | Needed by |
+|---|---|---|
+| `irq-dbg.ko` (`CONFIG_MTK_IRQ_DBG`) | `mt_irq_dump_status` | `mtk-cmdq-drv-ext`, `adsp`, `ccci_md_all`, `ccci_ccif`, `ccci_dpmaif`, `camera_rsc_isp60` |
+| `blocktag.ko` (`CONFIG_MTK_BLOCK_IO_TRACER`) | `mmc_mtk_biolog_*`, `ufs_mtk_biolog_*` | `cqhci`, `mtk-mmc`, `mtk-mmc-dbg`, `ufs-mediatek-mod` (UFS storage) |
+
+YAAP's shipped modules import neither, so its build had these two debug options off at compile time, though its embedded config says `m`. They don't explain the CRC differences: with both off, our build still differs from YAAP's modules in the same 1127 of 2243 symbols. That doesn't matter for us, because our kernel and modules are built and shipped together.
+
+- **Fix:** `build/kernel.sh` turns off `MTK_IRQ_DBG`, `MTK_IRQ_DBG_LEGACY` and `MTK_BLOCK_IO_TRACER` (`CONFIG_OFF`) after the defconfig, matching what the shipped modules were built with. `package` now fails unless every import of every shipped module resolves.
+- **The earlier "0 missing symbols" check was the wrong check:** it compared YAAP's modules with everything our build exports (all 573 modules), not the modules we ship with each other.
 - **`fastboot boot` isn't available:** Moto's bootloader answers "command is not implemented!" (tried 2026-11-29 with build 27's boot.img). So a kernel can't be tried once without installing it into a slot.
 - **Outputs:** `Image.gz`, `dtb`, `dtbo.img`, `vendor_dlkm` modules, and the `vendor_boot` dlkm cpio. These go into our own fork of `device_motorola_cancunf-kernel`, which the local manifest then points at instead of YAAP's.
 - Building in-tree through LineageOS `kernel.mk` is the later alternative.
