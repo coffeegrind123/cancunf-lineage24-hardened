@@ -59,7 +59,7 @@ Two debug builds set `ro.adb.secure=0` and `persist.sys.usb.config=mtp,adb`. Nei
 
 `ro.debuggable=0` in a userdebug build is LineageOS's choice, not ours: `vendor/lineage/config/common.mk` sets `PRODUCT_NOT_DEBUGGABLE_IN_USERDEBUG := true` for every non-eng build unless `WITH_ADB_INSECURE` is set. We keep it; it's what stops `adb root` on a release.
 
-pstore can't help either: the kernel has `CONFIG_PSTORE_RAM=y`, but neither the dtb nor dtbo defines a ramoops region, so no kernel log survives a reboot.
+pstore can't help either: the kernel has `CONFIG_PSTORE_RAM=y`, but neither the dtb nor dtbo defines a ramoops region. (Corrected 2026-11-29: LK passes the region on the kernel command line, `ramoops.mem_address=0x48090000`, so pstore does work, and Android saves the previous boot's console as `SYSTEM_LAST_KMSG`. The bootloader's own logs for recent boots are in the `expdb` partition; see [08-kernel.md](08-kernel.md#logs-of-failed-boots).)
 
 ### Logging without adb: `debug/sdlog`
 
