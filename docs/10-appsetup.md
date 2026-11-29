@@ -15,6 +15,7 @@ Source: `apps/AppSetup` in the device tree (device patch 0020). It's a privilege
 | Termux | `com.termux` | f-droid.org repository | `228fb2cfe90831c1499ec3ccaf61e96e8e1ce70766b9474672ce427334d41c42` |
 | Termux:API | `com.termux.api` | f-droid.org repository | same key as Termux (they share the `com.termux` UID) |
 | Titanium Browser | `io.github.jqssun.helium` | GitHub releases, arm64 asset | `095540494d53f48ca051bc86c392c46edb29725da5592bd8af3c3d027b3166bb` |
+| Ovis | `sh.ovis.app` | This repository's newest `ovis-v*` release, `-universal.apk` asset (built from source, see below) | `a5016d9cd00b0182fbd54742b7c4081116a520747740aa93b1640f9534106f0f` (our own key) |
 
 How the pins were checked (2026-11-16):
 - **Aurora:** matches the fingerprint in Aurora's README.
@@ -22,8 +23,22 @@ How the pins were checked (2026-11-16):
 - **Titanium:** publishes none. The November 2026 and June 2026 releases carry the same key.
 - **Termux:** F-Droid signs both Termux apps with one key, as their shared UID requires. Termux's GitHub builds are deliberately not used: they're signed with `testkey_untrusted.jks`, whose private key and password are in termux-app. A pin on it would protect nothing, and any app signed with it could join Termux's shared UID.
 - **Google:** the certificates GrapheneOS's signed index lists for these packages.
+- **Ovis (2026-11-21):** our own key, `ovis` in `/lin/keys`, made for this app alone so it holds no signature permission of the ROM's keys.
 
 GmsCore and the Play Store are Google's unmodified APKs; GrapheneOS's index is just a signed list of them. On Android 15 and later GrapheneOS doesn't install GSF, so neither does AppSetup.
+
+## Ovis, built from source
+
+[Ovis](https://github.com/devswha/ovis) (MIT) ships its Android app only on Play, so we build it ourselves:
+
+1. `gh workflow run ovis.yml -f ref=<devswha/ovis commit>` builds `app/android` at that full commit SHA in GitHub CI ([`.github/workflows/ovis.yml`](../.github/workflows/ovis.yml)): Bun installs from the lockfiles, `build:web`, `cap sync android`, then an unsigned `assembleRelease`. Gradle's wrapper jar is validated first. No secrets are involved. The artifact holds the APK and `ovis-build.json` (source commit, version, hash).
+2. `build/ovis-publish.sh <run id>` checks the hash, aligns and signs the APK with v2 and v3 signatures on the build host, checks the signer against the pin, and publishes release `ovis-v<versionName>` with `--latest=false`, so the ROM release stays the repository's latest. `publish.sh` deletes only `cancunf-` releases. `DRY_RUN=1` signs without publishing.
+3. AppSetup reads the newest published, non-prerelease `ovis-v*` release (GitHubReleaseSource's tag-prefix mode, device patch 0023) and installs its `-universal.apk` asset after the usual hash, size and signer checks.
+
+Notes:
+- Version names are compared before downloading, so a new build must carry a new upstream `versionName`. The script refuses to publish over an existing tag.
+- Push notifications are unavailable: the build carries no `google-services.json`. Ovis's relay (`push.ovis.sh`) sends through Ovis's own Firebase project, whose app configuration isn't in the repository.
+- Our build is a different signer from Play's, so it can't update a Play-installed Ovis, and the reverse. Uninstall one before installing the other.
 
 ## Trust rules
 

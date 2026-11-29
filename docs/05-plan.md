@@ -186,7 +186,7 @@ Running Ovis against an agent **on the phone** has two unsupported pieces:
 The planned route is herdr plus the Ovis server inside a proot Debian in Termux, with the Ovis app connecting to `localhost:7317`. AppSetup can start that setup in Termux through its `RUN_COMMAND` intent once Termux is installed.
 
 **AppSetup follow-ups**
-- Ovis: build from source, sign with our key, publish as a release asset of this repo, pin it in AppSetup.
+- Ovis: **done 2026-11-21.** Built from source in CI, signed with our `ovis` key, published as an `ovis-v*` release, pinned in AppSetup ([10-appsetup.md](10-appsetup.md#ovis-built-from-source)).
 - herdr and the Ovis server: a setup step that AppSetup starts in Termux (`RUN_COMMAND`, which needs Termux's `allow-external-apps`). It installs proot Debian, then herdr and the Ovis server, with checksums.
 - Play links: optionally make Aurora Store the handler for Play links on a fresh install. On 2026-11-16 this was set by hand: `pm set-app-links-user-selection` for `play.google.com` and `market.android.com`, plus "Always" in the chooser for `market://`.
  The same app also reaches pi on a PC. Both are unverified on Android 17 until tested on the phone.

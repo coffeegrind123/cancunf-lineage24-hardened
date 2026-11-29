@@ -1,0 +1,153 @@
+From 1787328aab949a9075606cb4f8386ffc9ffab423 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sat, 21 Nov 2026 14:52:43 +0000
+Subject: [PATCH] AppSetup: Add Ovis, built from source and signed by us
+
+Ovis publishes its Android app only on Play. The ROM repository builds
+it from a pinned upstream commit in CI and publishes it, signed with a
+key made for it alone, as an "ovis-v<version>" release. That repository's
+latest release is the ROM, so GitHubReleaseSource gains a mode that
+takes the newest published release with a given tag prefix and an asset
+suffix.
+
+Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+---
+ .../src/app/cancunf/appsetup/Catalog.java     | 17 +++++-
+ .../cancunf/appsetup/GitHubReleaseSource.java | 56 +++++++++++++++++--
+ 2 files changed, 64 insertions(+), 9 deletions(-)
+
+diff --git a/apps/AppSetup/src/app/cancunf/appsetup/Catalog.java b/apps/AppSetup/src/app/cancunf/appsetup/Catalog.java
+index fd42485..1665f8b 100644
+--- a/apps/AppSetup/src/app/cancunf/appsetup/Catalog.java
++++ b/apps/AppSetup/src/app/cancunf/appsetup/Catalog.java
+@@ -10,8 +10,9 @@ import java.util.Set;
+  * from the released APKs on 2026-11-16 and cross-checked: Aurora's against its
+  * README, F-Droid's against its long-published fingerprint, Titanium's against
+  * an older release (same key since at least June 2026), Google's against
+- * GrapheneOS's signed app index. A download signed by anything else is never
+- * installed, whichever server served it.
++ * GrapheneOS's signed app index. Ovis's is our own key, made 2026-11-21. A
++ * download signed by anything else is never installed, whichever server
++ * served it.
+  */
+ final class Catalog {
+ 
+@@ -22,6 +23,13 @@ final class Catalog {
+     static final String TITANIUM = "io.github.jqssun.helium";
+     static final String TERMUX = "com.termux";
+     static final String TERMUX_API = "com.termux.api";
++    static final String OVIS = "sh.ovis.app";
++
++    // Ovis publishes its Android app only on Play. We build it from source in this
++    // ROM's repository (.github/workflows/ovis.yml), sign it offline with a key of
++    // our own made for it alone, and publish it as an "ovis-v<version>" release.
++    private static final String OVIS_REPO = "coffeegrind123/cancunf-lineage24-hardened";
++    private static final String OVIS_KEY = "a5016d9cd00b0182fbd54742b7c4081116a520747740aa93b1640f9534106f0f";
+ 
+     // F-Droid's key for the Termux apps (one key: they share the com.termux UID).
+     // Termux's GitHub builds are not used: they are signed with a test key whose
+@@ -68,7 +76,10 @@ final class Catalog {
+                 new App(TERMUX_API, "Termux:API", new FDroidSource(TERMUX_API), Set.of(FDROID_TERMUX), TERMUX),
+                 new App(TITANIUM, "Titanium Browser",
+                         new GitHubReleaseSource(TITANIUM, "jqssun/android-titanium-browser"),
+-                        Set.of("095540494d53f48ca051bc86c392c46edb29725da5592bd8af3c3d027b3166bb"), null));
++                        Set.of("095540494d53f48ca051bc86c392c46edb29725da5592bd8af3c3d027b3166bb"), null),
++                new App(OVIS, "Ovis",
++                        new GitHubReleaseSource(OVIS, OVIS_REPO, "ovis-v", "-universal.apk"),
++                        Set.of(OVIS_KEY), null));
+     }
+ 
+     private Catalog() {}
+diff --git a/apps/AppSetup/src/app/cancunf/appsetup/GitHubReleaseSource.java b/apps/AppSetup/src/app/cancunf/appsetup/GitHubReleaseSource.java
+index 95a7a19..0686e0c 100644
+--- a/apps/AppSetup/src/app/cancunf/appsetup/GitHubReleaseSource.java
++++ b/apps/AppSetup/src/app/cancunf/appsetup/GitHubReleaseSource.java
+@@ -12,30 +12,51 @@ import java.nio.charset.StandardCharsets;
+ import java.util.List;
+ 
+ /**
+- * The newest GitHub release of a repository, choosing the asset built for this
+- * device's ABI ("...-arm64-v8a.apk"). GitHub reports each asset's SHA-256.
++ * The newest GitHub release of a repository. GitHub reports each asset's SHA-256.
++ *
++ * By default it reads the repository's latest release and chooses the asset built
++ * for this device's ABI ("...-arm64-v8a.apk"). With a tag prefix it reads the
++ * newest published, non-prerelease release whose tag starts with that prefix
++ * instead, for a repository whose latest release is something else (our ROM
++ * repository: the ROM is its latest release, Ovis is "ovis-v<version>"), and
++ * chooses the asset ending in the given suffix.
+  */
+ final class GitHubReleaseSource implements Source {
+ 
+     private static final String API = "https://api.github.com/repos/";
+     private static final String DIGEST_PREFIX = "sha256:";
++    // releases are listed newest first; this covers many ROM releases in between
++    private static final int RELEASES_PAGE = 50;
+ 
+     private final String pkg;
+     private final String repo;
++    private final String tagPrefix;
++    private final String assetSuffix;
+ 
+     GitHubReleaseSource(String pkg, String repo) {
++        this(pkg, repo, null, null);
++    }
++
++    /** @param tagPrefix null for the repository's latest release
++     *  @param assetSuffix null for "-<this device's ABI>.apk" */
++    GitHubReleaseSource(String pkg, String repo, String tagPrefix, String assetSuffix) {
+         this.pkg = pkg;
+         this.repo = repo;
++        this.tagPrefix = tagPrefix;
++        this.assetSuffix = assetSuffix;
+     }
+ 
+     @Override
+     public Release latest(Context ctx, RunState run) throws IOException {
+-        byte[] body = Http.get(API + repo + "/releases/latest", Http.METADATA_MAX, "application/vnd.github+json");
+         try {
+-            JSONObject r = new JSONObject(new String(body, StandardCharsets.UTF_8));
++            JSONObject r = tagPrefix == null ? latestRelease() : newestTagged();
++            if (r == null) {
++                return null;
++            }
+             String tag = r.getString("tag_name");
+-            String version = tag.startsWith("v") ? tag.substring(1) : tag;
+-            String suffix = "-" + Build.SUPPORTED_ABIS[0] + ".apk";
++            String version = tagPrefix != null ? tag.substring(tagPrefix.length())
++                    : tag.startsWith("v") ? tag.substring(1) : tag;
++            String suffix = assetSuffix != null ? assetSuffix : "-" + Build.SUPPORTED_ABIS[0] + ".apk";
+             JSONArray assets = r.getJSONArray("assets");
+             for (int i = 0; i < assets.length(); i++) {
+                 JSONObject a = assets.getJSONObject(i);
+@@ -53,4 +74,27 @@ final class GitHubReleaseSource implements Source {
+             throw new IOException("malformed GitHub release for " + repo, e);
+         }
+     }
++
++    private JSONObject latestRelease() throws IOException, JSONException {
++        return new JSONObject(get(API + repo + "/releases/latest"));
++    }
++
++    private JSONObject newestTagged() throws IOException, JSONException {
++        JSONArray releases = new JSONArray(get(API + repo + "/releases?per_page=" + RELEASES_PAGE));
++        for (int i = 0; i < releases.length(); i++) {
++            JSONObject r = releases.getJSONObject(i);
++            if (r.optBoolean("draft") || r.optBoolean("prerelease")) {
++                continue;
++            }
++            String tag = r.getString("tag_name");
++            if (tag.startsWith(tagPrefix) && tag.length() > tagPrefix.length()) {
++                return r;
++            }
++        }
++        return null;
++    }
++
++    private static String get(String url) throws IOException {
++        return new String(Http.get(url, Http.METADATA_MAX, "application/vnd.github+json"), StandardCharsets.UTF_8);
++    }
+ }
+-- 
+2.43.0
+
