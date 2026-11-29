@@ -122,6 +122,13 @@ First-stage init couldn't load `mtk-cmdq-drv-ext.ko` from the vendor_boot ramdis
 YAAP's shipped modules import neither, so its build had these two debug options off at compile time, though its embedded config says `m`. They don't explain the CRC differences: with both off, our build still differs from YAAP's modules in the same 1127 of 2243 symbols. That doesn't matter for us, because our kernel and modules are built and shipped together.
 
 - **Fix:** `build/kernel.sh` turns off `MTK_IRQ_DBG`, `MTK_IRQ_DBG_LEGACY` and `MTK_BLOCK_IO_TRACER` (`CONFIG_OFF`) after the defconfig, matching what the shipped modules were built with. `package` now fails unless every import of every shipped module resolves.
+- **Boot test 3 (2026-11-29): it boots.** Build 28 (`1795969096`, debug OTA with `debug/sdlog`) = build 25 plus our kernel from fork `b61eab4add71` with the three options off. It came up in slot A 71 s after the reboot: `5.10.240-DragonHeart #4 ... (build@cancunf-lineage24-hardened)`.
+  - Against the build-25 baseline on the prebuilt kernel: the same 321 loaded modules (none missing, none extra), and every service running there also runs here.
+  - Wi-Fi on and online (ping 3/3, ~21 ms), three camera devices, the rear camera took two photos with no crash, modem baseband reported, charging (status 2), 12 input devices, fingerprint HAL up.
+  - Kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports.
+  - Suspend and resume with the cable out (over Wi-Fi adb): 78 s2idle suspend cycles in 90 s with the screen off, 2 attempts aborted by a wakeup with no failing device recorded, and screen, Wi-Fi and adb back after wake.
+  - Not yet checked: Bluetooth, fingerprint enrolment, a long soak.
+- **In use:** the local manifest points `device/motorola/cancunf-kernel` at branch `cancunf-lineage24` of our fork of YAAP's prebuilt repo, commit `960dba3` (this kernel). Rebuild with `build/kernel.sh && build/kernel.sh package`, then commit `/lin/kernel/prebuilt` to that branch. The three options are turned off by `build/kernel.sh`; the fork's defconfig is unchanged.
 - **The earlier "0 missing symbols" check was the wrong check:** it compared YAAP's modules with everything our build exports (all 573 modules), not the modules we ship with each other.
 - **`fastboot boot` isn't available:** Moto's bootloader answers "command is not implemented!" (tried 2026-11-29 with build 27's boot.img). So a kernel can't be tried once without installing it into a slot.
 - **Outputs:** `Image.gz`, `dtb`, `dtbo.img`, `vendor_dlkm` modules, and the `vendor_boot` dlkm cpio. These go into our own fork of `device_motorola_cancunf-kernel`, which the local manifest then points at instead of YAAP's.

@@ -4,7 +4,9 @@
   <remote name="yaap" fetch="https://github.com/yaap" />
 
   <project path="device/motorola/cancunf"           name="device_motorola_cancunf"           remote="yaap" revision="seventeen" />
-  <project path="device/motorola/cancunf-kernel"    name="device_motorola_cancunf-kernel"    remote="yaap" revision="seventeen" />
+  <!-- Our own kernel build (docs/08-kernel.md, build/kernel.sh), same layout as YAAP's prebuilts. -->
+  <remote name="coffeegrind123" fetch="https://github.com/coffeegrind123" />
+  <project path="device/motorola/cancunf-kernel"    name="device_motorola_cancunf-kernel"    remote="coffeegrind123" revision="cancunf-lineage24" />
   <project path="vendor/motorola/cancunf"           name="vendor_motorola_cancunf"           remote="yaap" revision="seventeen" />
   <project path="vendor/motorola/cancunf-motcamera" name="vendor_motorola_cancunf-motcamera" remote="yaap" revision="seventeen" />
   <project path="hardware/mediatek"                 name="hardware_mediatek"                 remote="yaap" revision="seventeen" />
