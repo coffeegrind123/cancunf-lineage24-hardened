@@ -60,7 +60,7 @@ Run by the agent, after the owner approves the build:
 3. **Check what changed upstream**, and note each item in the release notes:
    - `yaap/device_motorola_cancunf@seventeen`: new commits since the last release. Read them before building.
    - The firmware version in the header of `proprietary-files.txt`. A change means new vendor blobs and firmware. **Read its `signing-info.txt` anti-rollback values before publishing**, because an increase is permanent for every installed phone.
-   - The kernel: merge Google `android12-5.10`, pick up DragonHeart's new commits, and re-check GrapheneOS's kernel hardening ([08-kernel.md](08-kernel.md)). Then build our kernel and refresh our prebuilts.
+   - The kernel: merge Google `android12-5.10`, pick up DragonHeart's new commits, and re-check GrapheneOS's kernel hardening ([08-kernel.md](08-kernel.md)). Then `build/kernel.sh && build/kernel.sh package` (it refuses a module set whose imports don't resolve), commit `/lin/kernel/prebuilt` to branch `cancunf-lineage24` of our `device_motorola_cancunf-kernel` fork, and check out that commit in `device/motorola/cancunf-kernel`. A kernel that doesn't boot is diagnosed from its panic record: install it in the other slot and leave the phone untouched until the bootloader falls back (08-kernel.md, "Root cause").
    - Whether our `patches/` still apply: `build/apply-patches.sh`, where a conflict stops the run.
 4. **Re-port GrapheneOS.** For each repo in [06-gmscompat-port.md](06-gmscompat-port.md), list GrapheneOS's new commits since the last ported head recorded in [`ported.json`](../ported.json):
    - Follow-ups and `fixup!`s of ported features: cherry-pick them.
@@ -116,7 +116,7 @@ Verified on build `1794922880` after its publish (2026-11-21): the update check 
 
 1. Finds every older build with signed target files in `/lin/release`. The newest `INCR_SOURCES` (default 3) get an incremental from `build/incremental.sh`, named `lineage-<version>-incr-<source id>-signed.zip`. It keeps an existing one after checking its metadata, and refuses a package whose metadata isn't A/B from that source to this target.
 2. Reads the facts from the signed packages themselves (`build/feed.py` checks them): `ro.build.date.utc`, SDK level, security patch, `ro.lineage.releasetype` and version, each zip's size, SHA-256 and `ota-property-files`. It refuses a build that isn't `release-keys`.
-3. Creates release `cancunf-<id>` with the full OTA and the incrementals, then checks GitHub's own SHA-256 of every uploaded asset against ours.
+3. Creates release `cancunf-<id>` as a draft, then stages, uploads and deletes one OTA at a time (the staging directory is on the nearly full C:), checks GitHub's own SHA-256 of every uploaded asset against ours, and only then publishes the release as latest. The signing scripts keep releasetools' multi-GB temp files on the build disk (`TMPDIR=/lin/tmp/...`) for the same reason.
 4. Force-pushes a one-commit `ota` branch with the feed files, and waits until `raw.githubusercontent.com` serves each one identically:
    - `feed.json`: the full OTA and every incremental, for builds after `1794905814`.
    - `<source id>.json` for every older build: its incremental, or the full OTA when it is older than the newest `INCR_SOURCES`. An incremental entry also carries `files[0].pre_build_incremental` (its source build), which our Updater patch uses for the label and to block it on any other build; stock LineageOS Updaters ignore the field.

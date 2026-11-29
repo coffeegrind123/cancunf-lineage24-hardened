@@ -25,7 +25,8 @@ LineageOS 24.0 (Android 17) built for `cancunf`, with:
 | What | Where |
 |---|---|
 | LineageOS | `LineageOS/android` `lineage-24.0`, on top of AOSP `android-17.0.0_r1` |
-| Device, kernel (prebuilt GKI 5.10), vendor, motcamera, `hardware/mediatek`, `sepolicy_vndr`, DisplayFeatures | `yaap/*@seventeen` ([manifest](../build/local_manifests/cancunf.xml)) |
+| Kernel | our build of DragonHeart (fork [kernel_motorola_cancunf](https://github.com/coffeegrind123/kernel_motorola_cancunf)), as prebuilts in our fork of YAAP's `device_motorola_cancunf-kernel`, branch `cancunf-lineage24` ([08-kernel.md](08-kernel.md)) |
+| Device, vendor, motcamera, `hardware/mediatek`, `sepolicy_vndr`, DisplayFeatures | `yaap/*@seventeen` ([manifest](../build/local_manifests/cancunf.xml)) |
 | GmsCompat and hardening | `GrapheneOS/*@17`, also on top of `android-17.0.0_r1` |
 
 The YAAP tree inherits `vendor/yaap/config/common_full_phone.mk`. Phase 1 replaces it with a `lineage_cancunf.mk` on `vendor/lineage/config/common_full_phone.mk`, and audits BoardConfig for YAAP-only variables.
@@ -106,6 +107,8 @@ Because both projects share the same AOSP base, most of these should cherry-pick
 7. **Apps outside the image:** Titanium Browser, Termux and Ovis through AppSetup. Details in the section below.
 8. **OTA updates from GitHub**, with the GrapheneOS Updater (LineageOS Updater as fallback) and a periodic re-port and release procedure. Running now with the LineageOS Updater: one feed for every build, incrementals from the three newest older builds, streamed installs. See [07-maintenance.md](07-maintenance.md).
 9. **Our own kernel**: a DragonHeart fork kept current with Google `android12-5.10` and GrapheneOS kernel hardening. See [08-kernel.md](08-kernel.md).
+   - first milestone: **done 2026-11-29.** Our build of unmodified DragonHeart (frozen defconfig, with two MediaTek debug options off) ships in build `1795969096`: the same loaded modules as YAAP's prebuilt; Wi-Fi, cameras, modem, charging and suspend checked.
+   - next: Google `android12-5.10` merges, then the GrapheneOS hardening sorted in 08-kernel.md.
 10. **Pixel look and feel**: Pixel fonts, sounds, clocks, ThemePicker and optionally Pixel Launcher, from PixelOS's Pixel vendor repos. Details in the section below.
 
 ## Phase 6: pi with free access to the system
