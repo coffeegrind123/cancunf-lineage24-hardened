@@ -1,8 +1,10 @@
 # Kernel build environment: the ROM image plus what the cancunf kernel's
 # dragonheart-frozen_defconfig needs and the ROM build does not.
-#   cpio: CONFIG_IKHEADERS (kernel/gen_kheaders.sh) packs headers with it
+#   cpio: CONFIG_IKHEADERS (kernel/gen_kheaders.sh) packs headers with it,
+#         and the vendor_boot module ramdisk is a cpio archive
+#   kmod: depmod, for the module ramdisk's modules.dep/alias/softdep
 FROM lineage-build:24
 USER root
-RUN apt-get update && apt-get install -y --no-install-recommends cpio \
+RUN apt-get update && apt-get install -y --no-install-recommends cpio kmod \
     && rm -rf /var/lib/apt/lists/*
 USER build

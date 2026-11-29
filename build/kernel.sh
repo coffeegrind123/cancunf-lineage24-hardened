@@ -4,6 +4,7 @@
 #
 #   build/kernel.sh            # defconfig + Image.gz, dtb, dtbo.img, modules
 #   build/kernel.sh compare    # only compare the last build with the prebuilt
+#   build/kernel.sh package    # assemble /lin/kernel/prebuilt from the last build
 #
 # Source:  /lin/kernel/src  (coffeegrind123/kernel_motorola_cancunf, android12-5.10)
 # Clang:   /lin/kernel/clang (LineageOS clang-r416183b, the one kramel.sh pins)
@@ -18,6 +19,15 @@
 # lacks, and the reverse. A module only the prebuilt has is either config drift
 # or a binary-only module; either must be resolved before the kernel replaces
 # the prebuilt.
+#
+# package writes a drop-in replacement for device/motorola/cancunf-kernel:
+# Image.gz, dtb/mt6855.dtb, modules/vendor_dlkm/*.ko (the prebuilt's module
+# names, from our build) and modules/vendor_boot/dlkm.cpio rebuilt the way
+# kramel.sh does it (depmod in a 0.0 tree, "/" prefixed modules.dep, newc cpio,
+# lz4 -l -12), keeping the prebuilt's modules.load order. kernel-headers and
+# README stay as they are. Our kernel cannot load the prebuilt's modules: 1127
+# imported symbols have other CRCs (MODVERSIONS), so kernel and modules always
+# ship together.
 #
 #   DEFCONFIG   default dragonheart-frozen_defconfig: the shipped prebuilt
 #               (5.10.240-DragonHeart, 2026-05-05) matches it to 3 options,
@@ -37,7 +47,7 @@ DEFCONFIG=${DEFCONFIG:-dragonheart-frozen_defconfig}
 MODE=${1:-build}
 here=$(dirname "$0")
 
-case "$MODE" in build|compare) ;; *) echo "usage: build/kernel.sh [build|compare]" >&2; exit 1 ;; esac
+case "$MODE" in build|compare|package) ;; *) echo "usage: build/kernel.sh [build|compare|package]" >&2; exit 1 ;; esac
 "$here/ensure-volume.sh" >/dev/null
 # The ROM image plus cpio (build/Dockerfile.kernel); a package install only.
 if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
@@ -103,5 +113,36 @@ while i + 110 <= len(d) and d[i:i+6] in (b\"070701\", b\"070702\"):
     echo "--- only in our build:"
     comm -13 "$t/pre" "$t/ours" | head -50
     echo "MODULES MISSING: $(comm -23 "$t/pre" "$t/ours" | wc -l)"
+    [ "$MODE" = package ] || { rm -rf "$t"; exit 0; }
+    [ "$(comm -23 "$t/pre" "$t/ours" | wc -l)" = 0 ] || { echo "cannot package: modules missing" >&2; exit 1; }
+
+    P=$K/prebuilt
+    rm -rf "$P" && mkdir -p "$P/dtb" "$P/modules/vendor_dlkm" "$P/modules/vendor_boot"
+    cp -a "$PRE/kernel-headers" "$PRE/README.org" "$P"/
+    cp "$DIST/Image.gz" "$P/Image.gz"
+    cp "$DIST/mt6855.dtb" "$P/dtb/mt6855.dtb"
+    while read -r m; do cp "$DIST/$m" "$P/modules/vendor_dlkm/$m"; done < "$t/pre_dlkm"
+
+    # vendor_boot ramdisk modules, as kramel.sh builds them
+    v=$t/vndr
+    mkdir -p "$v/lib/modules/0.0/lib/modules"
+    while read -r m; do cp "$DIST/$m" "$v/lib/modules/0.0/lib/modules/$m"; done < "$t/pre_boot"
+    lz4 -dc "$PRE/modules/vendor_boot/dlkm.cpio" | (cd "$t" && cpio -i --quiet --to-stdout lib/modules/modules.load) \
+        > "$v/lib/modules/0.0/lib/modules/modules.load"
+    [ -s "$v/lib/modules/0.0/lib/modules/modules.load" ] || { echo "no modules.load in the prebuilt dlkm.cpio" >&2; exit 1; }
+    depmod -b "$v" 0.0
+    cp "$v"/lib/modules/0.0/modules.{alias,dep,softdep} "$v/lib/modules/0.0/lib/modules/"
+    sed -i -e "s|\([^: ]*lib/modules/[^: ]*\)|/\1|g" "$v/lib/modules/0.0/lib/modules/modules.dep"
+    ( cd "$v/lib/modules/0.0" && find lib | sort | cpio -o -H newc -R 0:0 --quiet ) \
+        | lz4 -l -12 --favor-decSpeed > "$P/modules/vendor_boot/dlkm.cpio"
+
+    # Same file list as the prebuilt, module for module
+    lz4 -dc "$PRE/modules/vendor_boot/dlkm.cpio" | (cd "$t" && cpio -it --quiet) | sort > "$t/cpio_pre"
+    lz4 -dc "$P/modules/vendor_boot/dlkm.cpio" | (cd "$t" && cpio -it --quiet) | sort > "$t/cpio_ours"
+    if ! diff "$t/cpio_pre" "$t/cpio_ours"; then echo "dlkm.cpio file list differs from the prebuilt" >&2; exit 1; fi
+    ( cd "$PRE" && find . -path ./.git -prune -o -type f -print | sort ) > "$t/tree_pre"
+    ( cd "$P" && find . -type f | sort ) > "$t/tree_ours"
+    if ! diff "$t/tree_pre" "$t/tree_ours"; then echo "prebuilt tree layout differs" >&2; exit 1; fi
+    echo "PACKAGE OK: $P ($(wc -l < "$t/tree_ours") files, dlkm.cpio $(wc -l < "$t/cpio_ours") entries)"
     rm -rf "$t"
 '
