@@ -28,6 +28,13 @@ docker run --rm --name "lineage-incr-$src" --memory=8g --cpus=4 \
     set -euo pipefail
     K=/lin/keys
     R=/lin/release
+    # releasetools write multi-GB temp files (unpacked APEXes, images) to
+    # $TMPDIR. The container /tmp is on the Docker data disk on C:, which
+    # filled up mid-sign on 2026-11-29 and went read-only; the build disk
+    # (D:) has room.
+    export TMPDIR=/lin/tmp/$(hostname)
+    rm -rf "$TMPDIR" && mkdir -p "$TMPDIR"
+    trap '"'"'rm -rf "$TMPDIR"'"'"' EXIT
     cd /lin/src
     [ -n "$TGT" ] || TGT=$(ls -1 "$R" | grep -E "^[0-9]+$" | sort -n | tail -1)
     [ "$SRC" -lt "$TGT" ] || { echo "source $SRC is not older than target $TGT" >&2; exit 1; }

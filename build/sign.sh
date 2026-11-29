@@ -24,6 +24,13 @@ docker run --rm --name lineage-sign --memory=8g --cpus=4 -v "$VOL":/lin "$IMAGE"
     set -euo pipefail
     K=/lin/keys
     cd /lin/src
+    # releasetools write multi-GB temp files (unpacked APEXes, images) to
+    # $TMPDIR. The container /tmp is on the Docker data disk on C:, which
+    # filled up mid-sign on 2026-11-29 and went read-only; the build disk
+    # (D:) has room.
+    export TMPDIR=/lin/tmp/$(hostname)
+    rm -rf "$TMPDIR" && mkdir -p "$TMPDIR"
+    trap '"'"'rm -rf "$TMPDIR"'"'"' EXIT
     [ -s "$K/releasekey.pk8" ] || { echo "no release keys in $K; run build/keys.sh" >&2; exit 1; }
 
     TF=$(ls -t out/target/product/cancunf/obj/PACKAGING/target_files_intermediates/*-target_files*.zip | head -1)
