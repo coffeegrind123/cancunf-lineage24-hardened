@@ -38,7 +38,7 @@
     "_comment": "see docs/08-kernel.md",
     "base": "cyberknight777/dragonheart_kernel_motorola_cancunf@android12-5.10 (5.10.240), fork coffeegrind123/kernel_motorola_cancunf@android12-5.10",
     "google_android12_5_10": "4c7c54d52825 (5.10.272, 2026-11-25), merged 2026-11-30 as d16d31542de6",
-    "graphene_kernel_common_6_1": "50d3cc7f0c (RANDOMIZE_KSTACK_OFFSET_DEFAULT, upstream code backported), fork 35d759ff0b30, build 1796036485; 4ab3fd8331 + 8cfa00e17a (INIT_ON_FREE_DEFAULT_ON, early memory zeroing), fork 4107c389a61f, build 1796048360; efb9ffb108 (BPF JIT hardening by default), fork 0ebe7e9f66ad, build 1796059610",
+    "graphene_kernel_common_6_1": "50d3cc7f0c (RANDOMIZE_KSTACK_OFFSET_DEFAULT, upstream code backported), fork 35d759ff0b30, build 1796036485; 4ab3fd8331 + 8cfa00e17a (INIT_ON_FREE_DEFAULT_ON, early memory zeroing), fork 4107c389a61f, build 1796048360; efb9ffb108 (BPF JIT hardening by default), fork 0ebe7e9f66ad, build 1796059610; 4e3c221812 (disable LDISC_AUTOLOAD), fork 6669a06c23fa, build 1796069674",
     "graphene_kernel_common_6_1_surveyed_head": "e4c76d08d7"
   }
 }

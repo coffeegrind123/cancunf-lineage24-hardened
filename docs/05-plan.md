@@ -112,7 +112,8 @@ Because both projects share the same AOSP base, most of these should cherry-pick
    - hardening 1: **done 2026-11-30.** Kernel stack offset randomisation (upstream code backported to 5.10, on by default) ships in build `1796036485`; 64 distinct offsets measured on the phone against 1 on build 29.
    - hardening 2: **done 2026-11-30.** `INIT_ON_FREE_DEFAULT_ON` plus GrapheneOS's early-boot zeroing ship in build `1796048360`. On the phone, freed objects and pages read back as zeros, where build 30 kept every byte; fork+exec costs 2.7% more.
    - hardening 3: **done 2026-11-30.** BPF JIT constant blinding for every program (`bpf_jit_harden=2`) ships in build `1796059610`. On the phone, all 70 boot-loaded BPF programs are blinded and a test filter's constants no longer appear in its JIT image; build 31 blinded none.
-   - next: hardening 4, `LDISC_AUTOLOAD` off; then the rest of the GrapheneOS hardening sorted in 08-kernel.md, one feature per build, and a Google merge each release cycle.
+   - hardening 4: **done 2026-11-30.** `LDISC_AUTOLOAD` off ships in build `1796069674`. An unprivileged `TIOCSETD` to an unregistered line discipline now fails with `EPERM` before `request_module`; build 32 reached it.
+   - next: hardening 5, `BINFMT_MISC` off; then the rest of the GrapheneOS hardening sorted in 08-kernel.md, one feature per build, and a Google merge each release cycle.
 10. **Pixel look and feel**: Pixel fonts, sounds, clocks, ThemePicker and optionally Pixel Launcher, from PixelOS's Pixel vendor repos. Details in the section below.
 
 ## Phase 6: pi with free access to the system

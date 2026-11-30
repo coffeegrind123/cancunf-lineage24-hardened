@@ -38,7 +38,8 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 |---|---|
 | `INIT_ON_FREE_DEFAULT_ON`, zero memory in early boot | **done (build 31)**: `init_on_free` exists since 5.3; early zeroing backported, see "Hardening 2" below |
 | BPF JIT hardening by default | **done (build 32)**: one line, applied unchanged; see "Hardening 3" below |
-| disable `BINFMT_MISC`, `LDISC_AUTOLOAD`, TIPC, `HIBERNATION`, memory hotplug, POSIX mqueue; restrict sysrq | config/defaults |
+| disable `LDISC_AUTOLOAD` | **done (build 33)**: one defconfig line; see "Hardening 4" below |
+| disable `BINFMT_MISC`, TIPC, `HIBERNATION`, memory hotplug, POSIX mqueue; restrict sysrq | config/defaults |
 | `DEBUG_CREDENTIALS`, `DEBUG_SG` | present in 5.10 |
 | lockdown LSM, confidentiality mode | present since 5.4 |
 | forced module signing, sha256 | feasible because we build every module |
@@ -232,6 +233,22 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
   - Program load: a one-off blinding pass at boot; adb was back 42 s after the install reboot.
 - **Boot test: build 32** (`1796059610`, release) in slot B, back on adb 42 s after the install reboot, with no pstore panic record (`pmsg` only). `kcheck.sh check` against build 31: the same 321 modules; services the same apart from first-boot `apexd` and `artd`; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth found 2 devices. **Suspend** with the cable out: 517 suspend cycles and 11 aborts (last `alarmtimer`, as on build 29) in the first 9 minutes, no kernel reports.
 - Fork `android12-5.10` at `0ebe7e9f66ad`; prebuilt fork commit `dced875`.
+
+### Hardening 4 (2026-11-30): no line-discipline autoload
+
+`CONFIG_LDISC_AUTOLOAD` is off, so `dev.tty.ldisc_autoload` defaults to 0. A caller without `CAP_SYS_MODULE` that asks for an unregistered line discipline (`TIOCSETD`) now gets `EPERM` in `tty_ldisc_get()` before `request_module("tty-ldisc-N")`, so unprivileged code can no longer pull a rarely used ldisc module (n_gsm, n_hdlc, slip, ...) into the kernel. GrapheneOS `4e3c221812` (Daniel Micay).
+
+- Fork commit `6669a06c23fa` on `0ebe7e9f66ad`, branch `ldisc-autoload`: `# CONFIG_LDISC_AUTOLOAD is not set` in `dragonheart-frozen_defconfig`, which set it to `y` explicitly (GrapheneOS changes `gki_defconfig`, which we don't build from).
+- Facts from build 32: registered ldiscs (`/proc/tty/ldiscs`) are `n_tty` 0, `input` 2, `n_hci` 15, `n_mtkstp` 16, `n_null` 27. All are built in except `n_mtkstp` (MediaTek connectivity, `wmt_drv`), which init loads explicitly. No shipped module provides another ldisc, so autoload could find nothing: no function changes.
+- **Already mostly dead on Android:** AOSP `init.rc` writes an empty `kernel.modprobe` at early-init, and `__request_module()` returns `-ENOENT` at once when the path is empty. The config closes the path for good (and for the window before early-init) instead of relying on that write.
+- The change touches no exported symbol: all `vendor_dlkm` modules are byte-identical to build 32's; only `Image.gz` and the `vendor_boot` ramdisk changed.
+- **Proof on the phone** (`lineage-build/port/ldisccheck.sh`; `ldisccheck/ldisccheck.c` is a static no-libc arm64 binary). As the unprivileged `shell` user it opens a pty and tries `TIOCSETD` for N_GSM 21, N_HDLC 13, N_PPP 3, N_SLIP 1, N_NCI 25 and, as the control, the registered N_NULL 27. A kprobe on `__request_module` counts the calls it causes. `AB=1` reruns with the sysctl at 0 on the same kernel and restores it.
+  - build 32, `ldisc_autoload` = 1: the five unregistered ldiscs fail with `EINVAL`, **5 `__request_module` calls**; N_NULL succeeds.
+  - build 32 with the sysctl set to 0: `EPERM`, 0 calls; N_NULL succeeds. Output in `port/ldisccheck-b32.txt`.
+  - **build 33, `ldisc_autoload` = 0 (the new default): `EPERM`, 0 calls**; N_NULL succeeds. Flipping the sysctl to 1 on build 33 brings back `EINVAL` and 5 calls, the positive control for the probe. Output in `port/ldisccheck-b33.txt`.
+- **Cost:** none. Only `TIOCSETD` to an unregistered ldisc takes the changed path. `n_hci` (Bluetooth) and `n_mtkstp` (connsys: Wi-Fi, GNSS) register without autoload, and `/proc/tty/ldiscs` is unchanged.
+- **Boot test: build 33** (`1796069674`, release) in slot A, with no pstore panic record. `kcheck.sh check` against build 32: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device. GNSS: GPSTest tracked Galileo and BeiDou satellites with SNR indoors. Suspend with the cable out: 69 cycles and 2 aborts (`alarmtimer`) in 5 minutes of screen-off, no kernel reports.
+- Fork `android12-5.10` at `6669a06c23fa`; prebuilt fork commit `9c02d03`.
 
 ## Each release cycle
 
