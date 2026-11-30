@@ -30,11 +30,12 @@
 # ship together.
 #
 #   DEFCONFIG   default dragonheart-frozen_defconfig: the shipped prebuilt
-#               (5.10.240-DragonHeart, 2026-05-05) matches it to 3 options,
+#               (5.10.240-DragonHeart, 2026-05-05) matched it to 3 options,
 #               with CFI, Shadow Call Stack, UBSAN trap, KASAN and KFENCE on.
 #               kramel.sh defaults to dragonheart_defconfig, which differs
 #               from the shipped kernel in 314 options and has none of those.
 #   MEM / SWAP / CPUS / JOBS   container caps (defaults 8g / 12g / 6 / 6)
+#   MFLAGS      extra make flags, e.g. -k to list every compile error in one run
 set -euo pipefail
 
 VOL=${VOL:-lineage-build}
@@ -62,7 +63,7 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
 fi
 
 docker run --rm --name lineage-kernel --memory="$MEM" --memory-swap="$SWAP" --cpus="$CPUS" \
-    --cpu-shares=256 -e MODE="$MODE" -e JOBS="$JOBS" -e DEFCONFIG="$DEFCONFIG" -e CONFIG_OFF="$CONFIG_OFF" -v "$VOL":/lin "$IMAGE" bash -c '
+    --cpu-shares=256 -e MODE="$MODE" -e JOBS="$JOBS" -e DEFCONFIG="$DEFCONFIG" -e CONFIG_OFF="$CONFIG_OFF" -e MFLAGS="${MFLAGS:-}" -v "$VOL":/lin "$IMAGE" bash -c '
     set -euo pipefail
     K=/lin/kernel
     SRC=$K/src
@@ -86,8 +87,8 @@ docker run --rm --name lineage-kernel --memory="$MEM" --memory-swap="$SWAP" --cp
             if grep -q "^CONFIG_$o=" "$OUT/.config"; then echo "CONFIG_$o is still set" >&2; exit 1; fi
         done
         echo "turned off: $CONFIG_OFF"
-        nice -n 19 make -j"$JOBS" "${MAKE[@]}"
-        nice -n 19 make -j"$JOBS" "${MAKE[@]}" modules
+        nice -n 19 make -j"$JOBS" $MFLAGS "${MAKE[@]}"
+        nice -n 19 make -j"$JOBS" $MFLAGS "${MAKE[@]}" modules
         rm -rf "$OUT/modules" "$DIST"
         make "${MAKE[@]}" INSTALL_MOD_PATH="$OUT/modules" modules_install >/dev/null
         mkdir -p "$DIST"
