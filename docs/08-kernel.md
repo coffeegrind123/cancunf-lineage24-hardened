@@ -42,7 +42,7 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 | lockdown LSM, confidentiality mode | present since 5.4 |
 | forced module signing, sha256 | feasible because we build every module |
 | max mmap entropy; arm64 stack entropy from mmap entropy | portable |
-| `RANDOMIZE_KSTACK_OFFSET_DEFAULT` | upstream since 5.13. **Not in `android12-5.10`** (checked at 5.10.272, 2026-11-29: no `RANDOMIZE_KSTACK_OFFSET` anywhere in `arch/`), so it has to be ported |
+| `RANDOMIZE_KSTACK_OFFSET_DEFAULT` | **done (build 30)**: upstream since 5.13, not in `android12-5.10`; backported, see "Hardening 1" below |
 | `ARM64_BTI_KERNEL` | present since 5.8, but the Cortex-A78/A55 cores are ARMv8.2 and lack BTI, so it does nothing here |
 | `RANDSTRUCT_FULL` | clang randstruct arrived in 5.19; 5.10 only has the GCC plugin. **Skip** (we build with clang) |
 | 48-bit address space plus higher mmap bits | changes the user VA layout; needs testing with vendor GPU/camera blobs. Goes with `FLAG_COMPAT_VA_39_BIT` (C) |
@@ -167,6 +167,27 @@ YAAP's shipped modules import neither, so its build had these two debug options 
   - charging over USB (221 mA in);
   - fingerprint enrolment by the owner and a strong-biometric unlock, 0 HAL deaths;
   - suspend with the cable out: 320 s2idle cycles in 90 s with the screen off, 6 aborts all on `alarmtimer` (an alarm due), Wi-Fi back after wake.
+
+### Hardening 1 (2026-11-30): kernel stack offset randomisation
+
+On every system call the kernel stack now starts at a random offset (6 bits, 16-byte steps, up to 1008 bytes), so an exploit can't rely on a fixed stack layout across calls. GrapheneOS turns it on by default (`50d3cc7f0c`); 5.10 lacks the code, so it was backported.
+
+- Fork branch `kstack-offset` on `a82aa0d7fdcb`, upstream commits in order, each with a `[ backport to 5.10 ]` note where context differed:
+  - `0d66ccc16270` jump_label `DECLARE_STATIC_KEY_MAYBE` (prerequisite), `51cba1ebc60d` init_on_alloc static branches;
+  - `39218ff4c625` core, `70918779aec9` arm64 hook in `invoke_syscall()`, `2515dd6ce8e5`, `8cb37a5974a4`, `efa90c11f62e`, `375561bd6195`, `1ff297584fad`, `9c573cd31343`;
+  - `6db1208bf95b` arm64 part only, with `get_random_int()` (5.10 has no `get_random_u16()`), `872bb37f6829`;
+  - `37beb4256016` (2026-03, Cc stable): the offset is kept per task, not per CPU. It applies to arm64, which calls the hooks with preemption on: with per-CPU state a task could migrate during a syscall and leave the next offset on the old CPU unchanged, hence predictable.
+  - Skipped `a96ef5848cb0` (2026-03): it swaps the CRNG for a per-CPU non-cryptographic PRNG to save syscall time. A speed gain that weakens the random source.
+- **Our own fix for clang 12:** upstream's `efa90c11f62e` refuses the feature for Clang < 14 with `INIT_STACK_ALL_ZERO`, our exact setup (clang-r416183b, 12.0.5), because Clang < 14 has no `__builtin_alloca_uninitialized()` and zero-fills the offset area on every syscall. The top Makefile now collects the auto-init flags in `CC_FLAGS_AUTO_VAR_INIT`; arm64 builds `syscall.o` without them (it is already built without the stack protector) and selects a new `HAVE_ARCH_RANDOMIZE_KSTACK_NO_AUTO_INIT` that satisfies the Kconfig check. Every local in `syscall.c` is assigned before use.
+  - Control: the same `__builtin_alloca` with clang 12 emits one `memset` call with the auto-init flags and none without.
+  - In the LTO `vmlinux`, `invoke_syscall` reads `current->kstack_offset`, masks it with `0x3f0`, lowers `sp`, and has no `memset` and no stack canary. Shadow call stack and the CFI check on the syscall pointer stay in place.
+- Defconfig: `RANDOMIZE_KSTACK_OFFSET=y`, `RANDOMIZE_KSTACK_OFFSET_DEFAULT=y`. `randomize_kstack_offset=off` on the command line turns it off.
+- Also on the branch: `68ef8735d253` LKDTM `REPORT_STACK`, source only. `CONFIG_LKDTM` stays off; the test module is built outside the shipped tree.
+- **Proof on the phone** (`lineage-build/port/kstack-entropy.sh`: loads a test-only `lkdtm.ko` with adb root, 1000 `REPORT_STACK` writes from one shell process, unloads it):
+  - build 30: 1000 samples, **64 distinct offsets** (6 bits), -912 to +96 bytes from the first sample;
+  - control, build 29: 1000 samples, 1 distinct offset (all 0). Build 29's `lkdtm.ko` is the same module with its import CRCs rewritten for build 29, computed by genksyms over build 29's source; the method matched all 61 CRCs that build 29's own modules carry.
+- **Boot test: build 30** (`1796036485`, release) in slot B, back on adb 70 s after reboot, no pstore panic record. Against build 29: the same 321 modules; services the same apart from first-boot `apexd`/`artd`; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras and a Moto Camera photo; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found 4 devices. The suspend test was skipped for this build at the owner's call.
+- Fork `android12-5.10` at `35d759ff0b30`; prebuilt fork commit `d2cc1cf`.
 
 ## Each release cycle
 

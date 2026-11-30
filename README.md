@@ -18,7 +18,7 @@ A LineageOS 24 (Android 17) build for the **moto g54 5G** (XT2343-2, `cancunf`, 
 | Apps outside the image (sandboxed Play, Aurora Store, F-Droid, Termux, Titanium Browser, Ovis built from source) | AppSetup installs and updates them, each pinned to its signing certificate: [docs/10-appsetup.md](docs/10-appsetup.md) |
 | OTA updates from GitHub releases, periodic re-port | running with the LineageOS Updater: one feed for every build, incrementals from the three newest older builds, streamed installs, both full and incremental verified on the phone. GrapheneOS Updater optional later. Runbook in [docs/07-maintenance.md](docs/07-maintenance.md) |
 | Pixel look and feel (fonts, sounds, clocks, ThemePicker, optional Pixel Launcher) from PixelOS's Pixel repos | planned (phase 10) |
-| Own kernel ([fork](https://github.com/coffeegrind123/kernel_motorola_cancunf)): Google `android12-5.10` fixes plus GrapheneOS hardening | our build of DragonHeart ships since build `1795969096` (2026-11-29); merged with Google `android12-5.10` at 5.10.272 since build `1795987518`; hardening next (phase 9), [docs/08-kernel.md](docs/08-kernel.md) |
+| Own kernel ([fork](https://github.com/coffeegrind123/kernel_motorola_cancunf)): Google `android12-5.10` fixes plus GrapheneOS hardening | our build of DragonHeart ships since build `1795969096` (2026-11-29); merged with Google `android12-5.10` at 5.10.272 since build `1795987518`; hardening in progress (phase 9): kernel stack offset randomisation since build `1796036485`, [docs/08-kernel.md](docs/08-kernel.md) |
 
 ## Docs
 
