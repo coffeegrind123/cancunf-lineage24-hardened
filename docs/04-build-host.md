@@ -122,5 +122,5 @@ Later patches fix what the first installs found on the phone, or add features:
 Binary edits to vendor blobs (renames, `patchelf`) are not stored as patches, because this repo carries no proprietary files. `apply-patches.sh` performs them after the vendor patches, matching what `extract-files.py` would now produce. `BRANCH=<name>` lets a scratch worktree verify the series without moving the live branch: the whole series reproduces the built trees byte for byte.
 
 Checked before writing it:
-- **No kernel is compiled.** `TARGET_NO_KERNEL_OVERRIDE := true` makes LineageOS skip its whole `kernel.mk` logic, and the tree's own rule copies the prebuilt `Image.gz`.
+- **The ROM build compiles no kernel.** `TARGET_NO_KERNEL_OVERRIDE := true` makes LineageOS skip its whole `kernel.mk` logic, and the tree's own rule copies the prebuilt `Image.gz`. Since build 29 that prebuilt is our own kernel, built separately by [`build/kernel.sh`](../build/kernel.sh) ([08-kernel.md](08-kernel.md)).
 - **The IMS app is already patched.** The vendor `ImsService.apk` has zero `TelephonyMetrics` references and declares `mediatek-ims-base`/`mediatek-ims-oem-plugin`, which is YAAP's patch 0006.

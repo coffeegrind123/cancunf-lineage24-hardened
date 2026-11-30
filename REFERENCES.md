@@ -130,10 +130,12 @@ Every external source used so far, grouped by topic.
 
 - [coffeegrind123/kernel_motorola_cancunf](https://github.com/coffeegrind123/kernel_motorola_cancunf): our fork.
 - [cyberknight777/dragonheart_kernel_motorola_cancunf](https://github.com/cyberknight777/dragonheart_kernel_motorola_cancunf): the base, with MediaTek drivers and `build.config.cancunf`.
-- [yaap/device_motorola_cancunf-kernel](https://github.com/yaap/device_motorola_cancunf-kernel/tree/seventeen): the current prebuilts.
+- [coffeegrind123/device_motorola_cancunf-kernel](https://github.com/coffeegrind123/device_motorola_cancunf-kernel/tree/cancunf-lineage24): our kernel prebuilts, branch `cancunf-lineage24`, which the ROM ships.
+- [yaap/device_motorola_cancunf-kernel](https://github.com/yaap/device_motorola_cancunf-kernel/tree/seventeen): YAAP's prebuilts, which the ROM shipped until build 28.
 - [AOSP kernel/common `android12-5.10`](https://android.googlesource.com/kernel/common/+log/refs/heads/android12-5.10): Google's 5.10 kernel branch.
 - [kernel.org releases](https://www.kernel.org/category/releases.html): stable series and their end-of-life dates.
 - [GrapheneOS/kernel_common-6.1](https://github.com/GrapheneOS/kernel_common-6.1): GrapheneOS's kernel hardening (93 commits on `android14-6.1-lts`).
+- [AOSP `NetBpfLoad.cpp`](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/heads/main/bpf/loader/NetBpfLoad.cpp): the BPF sysctls Android sets at boot (hardening 3).
 - [LineageOS kernel.mk](https://github.com/LineageOS/android_vendor_lineage/blob/lineage-24.0/build/tasks/kernel.mk): building the kernel in-tree.
 
 ## PixelOS (cancunf builds, spoofing, Pixel layer)

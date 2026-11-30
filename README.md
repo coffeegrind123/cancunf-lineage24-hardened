@@ -11,7 +11,7 @@ A LineageOS 24 (Android 17) build for the **moto g54 5G** (XT2343-2, `cancunf`, 
 | Plain LineageOS 24 for cancunf | done: release-signed builds run on the phone; hardware checked without a SIM (sensors, cameras, Wi-Fi, BT, NFC, GNSS, audio, modem). The first build bootlooped on a missing thermal-HAL library, fixed by device patch 0015; see [docs/09-first-install.md](docs/09-first-install.md). Port fixes in [docs/04-build-host.md](docs/04-build-host.md#our-changes-to-synced-trees) |
 | Release keys and signing | done: [`build/keys.sh`](build/keys.sh), [`build/sign.sh`](build/sign.sh); keys stay on the build disk |
 | GrapheneOS GmsCompat (sandboxed Google Play) | ported and running: GmsCore runs sandboxed, FCM registers, location requests are rerouted to the OS, and GrapheneOS's network location provider gives indoor fixes. Next: FCM delivery and Play sign-in checks. [docs/06-gmscompat-port.md](docs/06-gmscompat-port.md), [docs/05-plan.md](docs/05-plan.md#location) |
-| GrapheneOS hardening, as far as hardware allows | planned (phase 3) |
+| GrapheneOS hardening, as far as hardware allows | kernel: in progress (phase 9), three features shipped so far, see the kernel row; framework: planned (phase 3) |
 | Root-free Play Integrity support | planned (phase 4) |
 | VoLTE calls / SMS | phase 5. No SIM yet, so only the no-SIM half can be verified |
 | pi coding agent with system access (privileged bridge, Computer Control) | planned (phase 6) |
@@ -41,11 +41,14 @@ scripts/restore/restore-fastboot.ps1 Windows: verified fastboot restore of the f
 scripts/restore/device-restore.sh    on-phone (root): restore nvdata/persist/... with readback verification
 scripts/windows/*.ps1                fastboot GUID fix, build-disk creation and re-attach
 build/                               Dockerfile, local manifest, sync, survey and capped build scripts
+build/ensure-volume.sh               points the lineage-build Docker volume at the build disk (run first)
+build/kernel.sh, Dockerfile.kernel   our kernel: capped build, then a package with a symbol-closure check
 build/zram.sh                        compressed RAM swap for the VM, which Android 17's analysis needs
 build/keys.sh, build/sign.sh         release keys (on the build disk only) and release signing
 build/soong-prune.py                 generates the device's Soong prune list
 build/debug-sign.sh                  signed DEBUG OTA: the build plus an overlay of extra files
 build/publish.sh                     GitHub release + Updater feed (incremental.sh, feed.py)
+build/ovis-publish.sh                signs a CI-built Ovis APK and publishes it for AppSetup
 debug/sdlog/                         debug overlay: boot logs to /metadata, copied to the SD card by recovery
 patches/<project>/                   our commits on top of the synced trees (build/apply-patches.sh)
 ```
@@ -55,7 +58,6 @@ Nothing device-unique is in this repository: no images, serials, IMEIs or unlock
 ## Related work
 
 All sources used so far: [REFERENCES.md](REFERENCES.md).
-
 
 - [groxaxo/moto-g54-android17-lineageos24](https://github.com/groxaxo/moto-g54-android17-lineageos24): a LineageOS 24 GSI on cancunf via DSU. It registered IMS but calls were never tested. This repo takes the device-tree route instead ([why](docs/05-plan.md#why-not-a-gsi)).
 - Device trees: [yaap/device_motorola_cancunf](https://github.com/yaap/device_motorola_cancunf) and [PixelOS-Devices/android_device_motorola_cancunf](https://github.com/PixelOS-Devices/android_device_motorola_cancunf), `seventeen` branches.
