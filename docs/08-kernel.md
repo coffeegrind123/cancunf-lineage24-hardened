@@ -170,6 +170,28 @@ YAAP's shipped modules import neither, so its build had these two debug options 
   - fingerprint enrolment by the owner and a strong-biometric unlock, 0 HAL deaths;
   - suspend with the cable out: 320 s2idle cycles in 90 s with the screen off, 6 aborts all on `alarmtimer` (an alarm due), Wi-Fi back after wake.
 
+### Checks for each hardening build
+
+Each hardening feature ships in its own build after these checks on the phone (`lineage-build/port/kcheck.sh check` against the previous build's baseline):
+- boot into the new slot with no pstore panic record;
+- the same loaded modules and settled services;
+- a kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports;
+- functionfs (adb), Wi-Fi online, 3 camera devices, modem baseband, battery, 12 input devices, fingerprint HAL up with no HAL deaths, GPU, a Bluetooth scan, and no new crashes;
+- the feature's own proof, with a control on the previous build or with the feature switched off.
+
+**Skipped to save time (owner's decision, 2026-11-30).** These are not run for a hardening build unless the feature touches that area:
+- **Taking a photo** in Moto Camera: `kcheck` only counts camera devices. Last photo on build 29.
+- **Suspend and resume** with the cable out. Last run on build 33: 69 cycles in 5 min, 2 `alarmtimer` aborts.
+- **Charging over USB.** Last checked on build 29.
+- **Fingerprint enrolment and a biometric unlock:** only the HAL is checked. Last done on build 29.
+- **GNSS fix:** only the HAL and `mnld` are checked. Satellites last tracked in GPSTest on build 33.
+- **Repeated reboots** (six on build 31) and a **longer soak.** A soak has never been run; the next session's first look at `dmesg` and `uptime` stands in for it.
+- **Performance A/B:** only when the feature has a runtime cost (features 2 and 3).
+
+Never tested, because they need something we don't have: calls, SMS and IMS (no SIM), and Wi-Fi throughput (the internet connection caps both the phone and the build host at 2.6 MB/s).
+
+A Google stable merge ("Each release cycle" below) changes drivers, so it still runs the full list, suspend included.
+
 ### Hardening 1 (2026-11-30): kernel stack offset randomisation
 
 On every system call the kernel stack now starts at a random offset (6 bits, 16-byte steps, up to 1008 bytes), so an exploit can't rely on a fixed stack layout across calls. GrapheneOS turns it on by default (`50d3cc7f0c`); 5.10 lacks the code, so it was backported.
