@@ -37,7 +37,8 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 | Change | 5.10 note |
 |---|---|
 | `INIT_ON_FREE_DEFAULT_ON`, zero memory in early boot | **done (build 31)**: `init_on_free` exists since 5.3; early zeroing backported, see "Hardening 2" below |
-| BPF JIT hardening by default; disable `BINFMT_MISC`, `LDISC_AUTOLOAD`, TIPC, `HIBERNATION`, memory hotplug, POSIX mqueue; restrict sysrq | config/defaults |
+| BPF JIT hardening by default | **done (build 32)**: one line, applied unchanged; see "Hardening 3" below |
+| disable `BINFMT_MISC`, `LDISC_AUTOLOAD`, TIPC, `HIBERNATION`, memory hotplug, POSIX mqueue; restrict sysrq | config/defaults |
 | `DEBUG_CREDENTIALS`, `DEBUG_SG` | present in 5.10 |
 | lockdown LSM, confidentiality mode | present since 5.4 |
 | forced module signing, sha256 | feasible because we build every module |
@@ -211,6 +212,26 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
   - Unpinned runs of one build differed by 17% depending on which core ran the loop, which is why the benchmark is pinned.
 - **Boot test: build 31** (`1796048360`, release) in slot A, back on adb 90 s after the install reboot (a first boot after an OTA), no pstore panic record. `kcheck.sh check` against build 30: the same 321 modules; services the same apart from first-boot `artd`; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras and a Moto Camera photo; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth found 5 devices. Five more reboots during the cost tests were clean. Suspend not run.
 - Fork `android12-5.10` at `4107c389a61f`; prebuilt fork commit `d870db4`.
+
+### Hardening 3 (2026-11-30): BPF JIT constant blinding by default
+
+`net.core.bpf_jit_harden` now defaults to 2, so the JIT blinds the constants of every BPF program, root's included. Each 32-bit immediate is emitted as `(imm ^ rnd)` followed by an XOR with `rnd`, using a fresh random value for each program. A JIT spray then cannot plant attacker-chosen bytes in executable kernel memory. GrapheneOS `efb9ffb108` (Daniel Micay).
+
+- Fork commit `0ebe7e9f66ad` on `4107c389a61f`, branch `bpf-jit-harden`: `int bpf_jit_harden __read_mostly = 2;` in `kernel/bpf/core.c`, applied unchanged. Value 1 would blind only programs from callers without `CAP_SYS_ADMIN`; Android's own programs are loaded by root, so 1 would leave them all unblinded.
+- Config facts (build 30's `.config`): `BPF_JIT=y`, `BPF_JIT_ALWAYS_ON=y`, `BPF_JIT_DEFAULT_ON=y`, `BPF_UNPRIV_DEFAULT_OFF` not set. At boot, netbpfload (`packages/modules/Connectivity/bpf/loader/NetBpfLoad.cpp`) writes `bpf_jit_enable=1`, `bpf_jit_kallsyms=1` and `unprivileged_bpf_disabled=0`, and never touches `bpf_jit_harden`, so the compiled-in default holds. Nothing in the ROM tree, device or vendor init writes it either.
+- Side effect: `bpf_jit_kallsyms_enabled()` returns false whenever `bpf_jit_harden` is set, so JIT-compiled BPF programs no longer appear in `/proc/kallsyms` (181 → 111 `bpf_prog_` lines; the 70 program symbols are gone). GrapheneOS ships the same behaviour.
+- The change only initialises a variable, so no exported symbol changed CRC: all 173 `vendor_dlkm` modules are byte-identical to build 31's.
+- **Proof on the phone** (`lineage-build/port/bpfcheck.sh` loads the test-only `bpfcheck.ko`, source in `lineage-build/port/bpfcheck/`). The module builds a classic BPF filter holding 16 distinct 32-bit constants and has `bpf_prog_create()` convert and JIT it. It reports `jited`/`blinded`, and counts how many constants still appear verbatim as the arm64 `MOVZ lo16; MOVK hi16, lsl #16` pair that `emit_a64_mov_i()` emits. It then looks up every program pinned under `/sys/fs/bpf` and reports its `blinded` flag. A root module is `CAP_SYS_ADMIN`, so the test tells 2 apart from 1.
+  - build 32: `bpf_jit_harden = 2`; test filter `blinded=1`, **0 of 16 constants visible**, 52 instructions instead of 20; **all 70 boot-pinned programs blinded** (netd, clatd, tethering offload, lmkd memevents, GPU, uprobestats). They all loaded: the same 70 as on build 31.
+  - control, build 31 (the same `.ko`): `bpf_jit_harden = 0`; test filter `blinded=0`, 16 of 16 constants visible; 0 of 70 pinned programs blinded.
+  - With `AB=1`, `bpfcheck.sh` also loads the test filter with `bpf_jit_harden=0` on build 32 (unblinded, 16/16 visible), then restores 2 and checks it.
+- **Cost:**
+  - Blinding adds two instructions per constant, and the JIT image roughly doubles: netd's `egress_stats` grows from 2360 to 4003 instructions (15.6 to 31.1 KB), and `ingress_stats` from 1330 to 2244.
+  - The 16-constant test filter, A/B on one kernel: 8.70 → 13.72 ns per run (median of 15 × 20000 runs), so about 0.3 ns per blinded constant executed.
+  - Wi-Fi: a 50 MB HTTPS download ran at 2.6 MB/s on the phone, the same as from the build host to the same server. The internet connection caps it, so it can't show a per-packet difference; the phone had 741% of 800% CPU idle during it. Netd's per-packet programs run a fraction of their instructions per packet, so the added cost is a few nanoseconds per packet.
+  - Program load: a one-off blinding pass at boot; adb was back 42 s after the install reboot.
+- **Boot test: build 32** (`1796059610`, release) in slot B, back on adb 42 s after the install reboot, with no pstore panic record (`pmsg` only). `kcheck.sh check` against build 31: the same 321 modules; services the same apart from first-boot `apexd` and `artd`; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth found 2 devices. **Suspend** with the cable out: 517 suspend cycles and 11 aborts (last `alarmtimer`, as on build 29) in the first 9 minutes, no kernel reports.
+- Fork `android12-5.10` at `0ebe7e9f66ad`; prebuilt fork commit `dced875`.
 
 ## Each release cycle
 
