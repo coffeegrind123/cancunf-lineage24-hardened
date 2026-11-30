@@ -108,7 +108,8 @@ Because both projects share the same AOSP base, most of these should cherry-pick
 8. **OTA updates from GitHub**, with the GrapheneOS Updater (LineageOS Updater as fallback) and a periodic re-port and release procedure. Running now with the LineageOS Updater: one feed for every build, incrementals from the three newest older builds, streamed installs. See [07-maintenance.md](07-maintenance.md).
 9. **Our own kernel**: a DragonHeart fork kept current with Google `android12-5.10` and GrapheneOS kernel hardening. See [08-kernel.md](08-kernel.md).
    - first milestone: **done 2026-11-29.** Our build of unmodified DragonHeart (frozen defconfig, with two MediaTek debug options off) ships in build `1795969096`: the same loaded modules as YAAP's prebuilt; Wi-Fi, cameras, modem, charging and suspend checked.
-   - next: Google `android12-5.10` merges, then the GrapheneOS hardening sorted in 08-kernel.md.
+   - Google merge 1: **done 2026-11-30.** `android12-5.10` at 5.10.272 merged; ships in build `1795987518`, all checks passed on the phone, Bluetooth and fingerprint enrolment included.
+   - next: the GrapheneOS hardening sorted in 08-kernel.md, and a Google merge each release cycle.
 10. **Pixel look and feel**: Pixel fonts, sounds, clocks, ThemePicker and optionally Pixel Launcher, from PixelOS's Pixel vendor repos. Details in the section below.
 
 ## Phase 6: pi with free access to the system

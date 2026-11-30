@@ -4,7 +4,7 @@
 
 ## Why
 
-The ROM currently ships YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05). Kernel fixes then depend on one community maintainer publishing a prebuilt. Building it ourselves lets every release:
+The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until build 28; since build 29 it ships our own build at 5.10.272. Kernel fixes then depend on one community maintainer publishing a prebuilt. Building it ourselves lets every release:
 - carry current Android kernel security fixes
 - carry current upstream 5.10 stable releases
 - add GrapheneOS's kernel hardening where it applies
@@ -42,7 +42,7 @@ The ROM currently ships YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05
 | lockdown LSM, confidentiality mode | present since 5.4 |
 | forced module signing, sha256 | feasible because we build every module |
 | max mmap entropy; arm64 stack entropy from mmap entropy | portable |
-| `RANDOMIZE_KSTACK_OFFSET_DEFAULT` | upstream since 5.13. **Check whether `android12-5.10` backported it**; if not, port it |
+| `RANDOMIZE_KSTACK_OFFSET_DEFAULT` | upstream since 5.13. **Not in `android12-5.10`** (checked at 5.10.272, 2026-11-29: no `RANDOMIZE_KSTACK_OFFSET` anywhere in `arch/`), so it has to be ported |
 | `ARM64_BTI_KERNEL` | present since 5.8, but the Cortex-A78/A55 cores are ARMv8.2 and lack BTI, so it does nothing here |
 | `RANDSTRUCT_FULL` | clang randstruct arrived in 5.19; 5.10 only has the GCC plugin. **Skip** (we build with clang) |
 | 48-bit address space plus higher mmap bits | changes the user VA layout; needs testing with vendor GPU/camera blobs. Goes with `FLAG_COMPAT_VA_39_BIT` (C) |
@@ -127,14 +127,46 @@ YAAP's shipped modules import neither, so its build had these two debug options 
   - Wi-Fi on and online (ping 3/3, ~21 ms), three camera devices, the rear camera took two photos with no crash, modem baseband reported, charging (status 2), 12 input devices, fingerprint HAL up.
   - Kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports.
   - Suspend and resume with the cable out (over Wi-Fi adb): 78 s2idle suspend cycles in 90 s with the screen off, 2 attempts aborted by a wakeup with no failing device recorded, and screen, Wi-Fi and adb back after wake.
-  - Not yet checked: Bluetooth, fingerprint enrolment, a long soak.
-- **In use:** the local manifest points `device/motorola/cancunf-kernel` at branch `cancunf-lineage24` of our fork of YAAP's prebuilt repo, commit `960dba3` (this kernel). Rebuild with `build/kernel.sh && build/kernel.sh package`, then commit `/lin/kernel/prebuilt` to that branch. The three options are turned off by `build/kernel.sh`; the fork's defconfig is unchanged.
+  - Bluetooth (2026-11-29, build 28, release variant): turned on, a discovery scan found 3 nearby devices, no `WMT`/BT errors in `dmesg`.
+  - Not yet checked: fingerprint enrolment, a long soak.
+- **In use:** the local manifest points `device/motorola/cancunf-kernel` at branch `cancunf-lineage24` of our fork of YAAP's prebuilt repo, commit `960dba3` (this kernel; since build 29, `17a221a`, see Google merge 1 below). Rebuild with `build/kernel.sh && build/kernel.sh package`, then commit `/lin/kernel/prebuilt` to that branch. The three options are turned off by `build/kernel.sh`; the fork's defconfig is unchanged.
 - **The earlier "0 missing symbols" check was the wrong check:** it compared YAAP's modules with everything our build exports (all 573 modules), not the modules we ship with each other.
 - **`fastboot boot` isn't available:** Moto's bootloader answers "command is not implemented!" (tried 2026-11-29 with build 27's boot.img). So a kernel can't be tried once without installing it into a slot.
 - **Outputs:** `Image.gz`, `dtb`, `dtbo.img`, `vendor_dlkm` modules, and the `vendor_boot` dlkm cpio. These go into our own fork of `device_motorola_cancunf-kernel`, which the local manifest then points at instead of YAAP's.
 - Building in-tree through LineageOS `kernel.mk` is the later alternative.
 
 **First milestone:** our build of unmodified DragonHeart. Its module set must match the prebuilt's, and it must boot to the same state as the prebuilt. Only after that come the merges and the hardening.
+
+### Google merge 1 (2026-11-29): 5.10.240 to 5.10.272
+
+- Merged Google `android12-5.10` at `4c7c54d52825` (2026-11-25, `SUBLEVEL = 272`) into the fork: 7174 commits, merge `d16d31542de6`. `android12-5.10.272_r00` is the newest tag; the branch head is slightly past it.
+- 12 conflicts, all in files MediaTek, Motorola or DragonHeart had changed:
+
+| File | Resolution |
+|---|---|
+| `scripts/Kbuild.include`, `scripts/Makefile.compiler` | keep DragonHeart's `Makefile.compiler` split; add Google's `gcc-min-version` and `clang-min-version` there in place of `cc-ifversion` |
+| `arch/mips/loongson64/Platform` | `gcc-min-version` with the 5-digit `ld` version the tree uses |
+| `drivers/dma/mediatek/mtk-uart-apdma.c` | keep MediaTek's `support_bits` code, which already writes the upper address bits (the bug Google's fix addresses); take the `-ENOMEM` fix |
+| `drivers/i2c/busses/i2c-mt65xx.c` | keep MediaTek's locals, add Google's `write_then_read_en` WRRD fix |
+| `drivers/usb/gadget/function/f_uvc.c`, `uvc_v4l2.c` | take Google's locking fixes, keep the event ops |
+| `fs/fuse/file.c` | asynchronous release put, with Android's extra inode argument |
+| `kernel/sched/idle.c` | Google's version, which supersedes the earlier backport we carried |
+| `kernel/sched/cpufreq_schedutil.c` | the 64-bit rate-limit fix applied to the up/down tunables |
+| `security/selinux/hooks.c` | genfscon for `functionfs`, as Google has it |
+| `mtk-vcodec` `mtk_vcodec_fw_scp.c`, `venc_h264_if.c` | stay deleted |
+
+- **Build fix** (`a82aa0d7fdcb`): the merge brings kernel-wide `MIN()`/`MAX()` in `minmax.h`, which collide with local definitions in DragonHeart's newer lz4 and in `rpmb-mtk`, `GT9966`, `stp_uart` and `swpm_module.h` (`-Werror,-Wmacro-redefined`). Each now does `#undef` first and keeps its own definition. `MFLAGS=-k build/kernel.sh` listed them all in one run.
+- **Build trap:** stopping the build container (`docker stop`) mid-genksyms left an empty `net/ipv4/fib_rules.o.symversions`, which the next run took as up to date, and vmlinux failed to link (`R_AARCH64_ABS32 ... __crc___fib_lookup`). After a stopped build, delete any empty `*.symversions` whose object exports symbols.
+- Result: `5.10.272-DragonHeart`, every shipped module built (`MODULES MISSING: 0`), symbol closure clean. Fork `android12-5.10` at `a82aa0d7fdcb`; prebuilt fork commit `17a221a`.
+- **Boot test (2026-11-30): build 29** (`1795987518`, release variant) installed in slot A through the Updater, booted in 52 s with no pstore panic record. Against build 28:
+  - the same 321 loaded modules; the same running services apart from two first-boot jobs (`apexd`, `dexopt_chroot_setup`);
+  - kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports;
+  - `/dev/usb-ffs/adb` labelled `functionfs` (the selinux genfscon change), no denials;
+  - Wi-Fi online (~21 ms), 3 cameras and a photo taken in Moto Camera, modem baseband, 12 input devices, GPU;
+  - Bluetooth on and a scan found 2 devices;
+  - charging over USB (221 mA in);
+  - fingerprint enrolment by the owner and a strong-biometric unlock, 0 HAL deaths;
+  - suspend with the cable out: 320 s2idle cycles in 90 s with the screen off, 6 aborts all on `alarmtimer` (an alarm due), Wi-Fi back after wake.
 
 ## Each release cycle
 
