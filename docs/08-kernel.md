@@ -36,7 +36,7 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 
 | Change | 5.10 note |
 |---|---|
-| `INIT_ON_FREE_DEFAULT_ON`, zero memory in early boot | `init_on_free` exists since 5.3 |
+| `INIT_ON_FREE_DEFAULT_ON`, zero memory in early boot | **done (build 31)**: `init_on_free` exists since 5.3; early zeroing backported, see "Hardening 2" below |
 | BPF JIT hardening by default; disable `BINFMT_MISC`, `LDISC_AUTOLOAD`, TIPC, `HIBERNATION`, memory hotplug, POSIX mqueue; restrict sysrq | config/defaults |
 | `DEBUG_CREDENTIALS`, `DEBUG_SG` | present in 5.10 |
 | lockdown LSM, confidentiality mode | present since 5.4 |
@@ -188,6 +188,29 @@ On every system call the kernel stack now starts at a random offset (6 bits, 16-
   - control, build 29: 1000 samples, 1 distinct offset (all 0). Build 29's `lkdtm.ko` is the same module with its import CRCs rewritten for build 29, computed by genksyms over build 29's source; the method matched all 61 CRCs that build 29's own modules carry.
 - **Boot test: build 30** (`1796036485`, release) in slot B, back on adb 70 s after reboot, no pstore panic record. Against build 29: the same 321 modules; services the same apart from first-boot `apexd`/`artd`; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras and a Moto Camera photo; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found 4 devices. The suspend test was skipped for this build at the owner's call.
 - Fork `android12-5.10` at `35d759ff0b30`; prebuilt fork commit `d2cc1cf`.
+
+### Hardening 2 (2026-11-30): zero memory on free, and in early boot
+
+Freed pages and slab objects are now zeroed, so a use-after-free read or a stale-data leak sees zeros instead of the old contents. GrapheneOS turns `INIT_ON_FREE_DEFAULT_ON` on (`4ab3fd8331`) and also zeroes all free memory early in boot (`8cfa00e17a`), before the kernel's memblock allocator hands any of it out raw (`memblock_phys_alloc` does not zero).
+
+- Fork branch `init-on-free` on `35d759ff0b30`:
+  - `78168f014332` defconfig: `INIT_ON_FREE_DEFAULT_ON=y` (`INIT_ON_ALLOC_DEFAULT_ON` was already on). `init_on_free=0` on the command line turns it off.
+  - `4107c389a61f` "zero memory in early boot" (Daniel Micay), backported: arm64 only, the declaration placed inside `__KERNEL__` in `memblock.h`, and the first `pr_info` given its missing newline. `bootmem_init()` calls `early_memzero()` over every free memblock range, before `early_memtest()`. In the LTO `vmlinux`, `bootmem_init` calls `early_memzero` right after `memblock_end_of_DRAM`.
+  - Memory the bootloader hands over is left alone: free ranges exclude reserved and no-map regions, and every bootloader buffer on this phone is a reserved `mblock-*` region (pstore at 0x48090000 sits in `mblock-10-pstore`, so panic logs survive).
+  - The kernel already zeroes boot memory with `init_on_free` when `memblock_free_all()` gives it to the buddy allocator (`__free_pages_core` goes through `free_pages_prepare`; 6.1 does the same), so the early pass adds the window before that.
+- Coexistence: `KASAN_HW_TAGS` is built in but inactive here (`arm64.nomte` on the command line; these cores have no MTE), so the software zeroing path runs. KFENCE stays on.
+- **Proof on the phone** (`lineage-build/port/freecheck.sh` loads the test-only `freecheck.ko`, source in `lineage-build/port/freecheck/`). It fills objects with 0xa5, frees them with IRQs off (so nothing on that CPU can reuse them), reads them back and counts the bytes. It also prints the `init_on_alloc`/`init_on_free` static keys. The boot banner (`mem auto-init: ...`) is not available: the log ring here starts about 40 s into boot, and `loglevel=0` keeps it out of the pstore console.
+  - build 31: `init_on_alloc=1 init_on_free=1`; **no pattern byte survives** in kmalloc-64/256/1024/4096, a private 512-byte cache, or order-0 and order-2 pages; everything is zero except SLUB's 8-byte freelist word per object.
+  - control, build 30: the pattern survives, all of it apart from that freelist word (for example 203,200 of 204,800 bytes for kmalloc-1024 and every byte of the freed pages). The module's import CRCs did not change between the two kernels, so the same `.ko` loads on both.
+  - LKDTM's `READ_AFTER_FREE` was not used: it calls `BUG()` when it finds the memory poisoned, and `panic_on_oops=1` here.
+- **Cost**, A/B on one kernel: `freetoggle.ko` (test only) switches the `init_on_free` key off until the next reboot. Off is safe, because the allocator then zeroes on allocation again. On again is not, so there is no switch back, and a reboot restores it. Two pairs (on, off, reboot), `freebench.sh` pinned to cpu7, 5 runs each:
+  - 3000 fork+exec+exit: 36.99 vs 35.97 s and 37.25 vs 36.31 s, so **+2.7%**;
+  - 512 MiB write to /data with fsync: 1.40 / 1.43 s on vs 1.50 / 1.51 s off. With `init_on_alloc` also on, the page cache gets zeroed at allocation when free-zeroing is off, and at free when it is on, which falls outside the timed write. The cost moves rather than disappears;
+  - Settings cold start: 659 / 661 ms on vs 653 / 662 ms off, no difference.
+  - Boot: zeroing runs at 10.5 GB/s in the kernel (`freecheck zero_mb`), and the phone has 3.6 GB of RAM. Each boot pass over free memory costs about 0.35 s and there are two (early, then `memblock_free_all`), about 0.7 s in total. Both run before the kernel clock starts, so only wall time shows them. Build 31 plain reboots: adb back in 37.5 / 38.1 / 39.5 s, boot completed in 50.5 / 76.2 / 51.8 s. There is no build 30 figure on the same footing: its 70 s was a first boot after an OTA, and the slots weren't switched just to measure.
+  - Unpinned runs of one build differed by 17% depending on which core ran the loop, which is why the benchmark is pinned.
+- **Boot test: build 31** (`1796048360`, release) in slot A, back on adb 90 s after the install reboot (a first boot after an OTA), no pstore panic record. `kcheck.sh check` against build 30: the same 321 modules; services the same apart from first-boot `artd`; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras and a Moto Camera photo; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth found 5 devices. Five more reboots during the cost tests were clean. Suspend not run.
+- Fork `android12-5.10` at `4107c389a61f`; prebuilt fork commit `d870db4`.
 
 ## Each release cycle
 

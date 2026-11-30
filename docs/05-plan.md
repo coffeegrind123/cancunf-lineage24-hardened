@@ -110,6 +110,7 @@ Because both projects share the same AOSP base, most of these should cherry-pick
    - first milestone: **done 2026-11-29.** Our build of unmodified DragonHeart (frozen defconfig, with two MediaTek debug options off) ships in build `1795969096`: the same loaded modules as YAAP's prebuilt; Wi-Fi, cameras, modem, charging and suspend checked.
    - Google merge 1: **done 2026-11-30.** `android12-5.10` at 5.10.272 merged; ships in build `1795987518`, all checks passed on the phone, Bluetooth and fingerprint enrolment included.
    - hardening 1: **done 2026-11-30.** Kernel stack offset randomisation (upstream code backported to 5.10, on by default) ships in build `1796036485`; 64 distinct offsets measured on the phone against 1 on build 29.
+   - hardening 2: **done 2026-11-30.** `INIT_ON_FREE_DEFAULT_ON` plus GrapheneOS's early-boot zeroing ship in build `1796048360`. On the phone, freed objects and pages read back as zeros, where build 30 kept every byte; fork+exec costs 2.7% more.
    - next: the rest of the GrapheneOS hardening sorted in 08-kernel.md, one feature per build, and a Google merge each release cycle.
 10. **Pixel look and feel**: Pixel fonts, sounds, clocks, ThemePicker and optionally Pixel Launcher, from PixelOS's Pixel vendor repos. Details in the section below.
 
