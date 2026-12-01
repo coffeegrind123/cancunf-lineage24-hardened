@@ -180,7 +180,7 @@ Each hardening feature ships in its own build after these checks on the phone (`
 - boot into the new slot with no pstore panic record;
 - the same loaded modules and settled services;
 - a kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports;
-- functionfs (adb), Wi-Fi online, 3 camera devices, modem baseband, battery, 12 input devices, fingerprint HAL up with no HAL deaths, GPU, a Bluetooth scan, and no new crashes;
+- functionfs (adb), Wi-Fi online, 3 camera devices, modem baseband, battery, 12 input devices, fingerprint HAL up with no HAL deaths, GPU, Bluetooth adapter on, and no new crashes;
 - the feature's own proof, with a control on the previous build or with the feature switched off.
 
 **Skipped to save time (owner's decision, 2026-11-30).** These are not run for a hardening build unless the feature touches that area:
@@ -188,6 +188,7 @@ Each hardening feature ships in its own build after these checks on the phone (`
 - **Suspend and resume** with the cable out. Last run on build 33: 69 cycles in 5 min, 2 `alarmtimer` aborts.
 - **Charging over USB.** Last checked on build 29.
 - **Fingerprint enrolment and a biometric unlock:** only the HAL is checked. Last done on build 29.
+- **Bluetooth discovery scan** (owner's decision, 2026-12-01): `kcheck` only checks that the adapter turns on. The scan needs the phone unlocked (the pairing screen stays behind the keyguard otherwise). Last scan on build 37: found a device.
 - **GNSS fix:** only the HAL and `mnld` are checked. Satellites last tracked in GPSTest on build 33.
 - **Repeated reboots** (six on build 31) and a **longer soak.** A soak has never been run; the next session's first look at `dmesg` and `uptime` stands in for it.
 - **Performance A/B:** only when the feature has a runtime cost (features 2 and 3).
@@ -324,7 +325,7 @@ The kernel's magic sysrq keys now start disabled (mask 0 instead of 1), serial-c
 - **Proof on the phone** (`lineage-build/port/linmapcheck.sh N`, root, N plain reboots): it reads `_text` and the lowest slab address in `/proc/net/unix` and `/proc/net/netlink` (with `kptr_restrict` briefly 1) and prints how many GiB above `PAGE_OFFSET` (`ffffff8000000000`) the linear map starts. Build 36, four boots: `_text` moves every boot (image KASLR works; the bootloader passes `kaslr-seed`), the linear map starts at 0 GiB every time. Build 37, four boots: 134, 160, 12 and 107 GiB. `/sys/devices/system/memory` exists on build 36 and is gone on build 37. Output in `port/linmapcheck-b36.txt`, `linmapcheck-b37.txt`.
 - **Cost:** none expected (one multiply at boot).
 - **pstore still works:** ramoops sits at a fixed physical address (`0x48090000`), mapped with `ioremap`, so the linear map moving doesn't affect it; the three plain reboots each kept `console-ramoops-0` and `pmsg-ramoops-0`. The first boot after the install had an empty `/sys/fs/pstore` (build 36's first boot did have records); not seen again.
-- **Boot test: build 37** (`1796128521`, release) in slot A, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth ON. The Bluetooth discovery scan found nothing because the phone was locked and the pairing screen never came to the front; it needs an unlocked phone. The GMS user -1 crash from build 36 shows up here too (docs/06).
+- **Boot test: build 37** (`1796128521`, release) in slot A, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device (run once the owner unlocked: on a locked phone the pairing screen stays behind the keyguard and no scan runs). The GMS user -1 crash from build 36 shows up here too (docs/06).
 - Installed with the phone locked: `update_engine_client --update --payload=file:///data/ota_package/update.zip --offset=<payload.bin offset> --size=<size> --headers="<payload_properties.txt>"` as root. Without `--update` the client exits 0 in a few ms and does nothing. update_engine logs to `/data/misc/update_engine_log/`, not to logcat. It is about 4 times slower while the phone dozes; `svc power stayon true` plus a wake key fixes that.
 - Fork `android12-5.10` at `aa6938ed09b8`; prebuilt fork commit `6f50b1f`.
 
