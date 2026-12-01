@@ -44,7 +44,7 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 | restrict sysrq: default mask 0, no serial sysrq, ignore `sysrq_always_enabled` | **done (build 36)**: defconfig plus a one-line `sysrq.c` change; see "Hardening 7" below |
 | disable memory hotplug, randomize the linear map again | **done (build 37)**: defconfig plus a revert; changes `struct zone`, see "Hardening 8" below |
 | disable `HIBERNATION`, POSIX mqueue | already off in our config: nothing to do |
-| `DEBUG_CREDENTIALS`, `DEBUG_SG` | present in 5.10 |
+| `DEBUG_CREDENTIALS`, `DEBUG_SG` | **done (build 40)**: two defconfig lines; `DEBUG_CREDENTIALS` changes `struct cred`, see "Hardening 10" below |
 | lockdown LSM, confidentiality mode | present since 5.4 |
 | forced module signing, sha256 | feasible because we build every module |
 | max mmap entropy; arm64 stack entropy from mmap entropy | **done (build 38)**: defconfig plus a 3-line `elf.h` change; see "Hardening 9" below |
@@ -348,6 +348,22 @@ Two changes. `ARCH_MMAP_RND_BITS` goes from 18 to 24 and `ARCH_MMAP_RND_COMPAT_B
 - **Cost:** none measured; the mmap base moves down by up to 64 GiB more to leave room for the stack range, out of a 512 GiB address space.
 - **Boot test: build 38** (`1796141746`, release) in slot B, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports (only Trustonic `DEBUG:` lines); functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth on. The crash buffer holds the GmsCompat crashes fixed in build 39 (docs/06 "Fixed: GmsCompat off ...").
 - Fork `android12-5.10` at `10e101bf01bf`; prebuilt fork commit `f83b0b8`. Build 38 was not published: build 39 (`1796144789`, the same kernel plus the GmsCompat parser-cache fix, docs/06) shipped it.
+
+### Hardening 10 (2026-12-01): credential and scatterlist checks
+
+Two debug options that GrapheneOS ships turned on, because they catch memory corruption in use. `DEBUG_CREDENTIALS` gives every `struct cred` a magic value (`CRED_MAGIC`) and a subscriber count, and checks both whenever a task's credentials are installed, overridden, used by SELinux or `open`, or released at exit. Corrupted or freed credentials then stop the kernel (`BUG()`, which is a panic here: `panic_on_oops=1`) instead of being used. `DEBUG_SG` adds `BUG_ON`s to the inline scatterlist helpers: no page pointer on a chain entry (`sg_assign_page`, `sg_page`), and no `sg_set_buf` on an address outside the linear map (a vmalloc or `VMAP_STACK` buffer, whose `virt_to_page` would be wrong). GrapheneOS `4cf3294463` and `f737827927` (Daniel Micay).
+
+- Fork commits on `10e101bf01bf`, branch `debug-checks`: `e6eebc15cb68` (`CONFIG_DEBUG_SG=y`) and `fe0a69e2d271` (`CONFIG_DEBUG_CREDENTIALS=y`), both in `dragonheart-frozen_defconfig`. GrapheneOS's `abi_gki_aarch64_pixel` hunk is dropped: this tree has no Pixel symbol list and `TRIM_UNUSED_KSYMS` is off. Both depend only on `DEBUG_KERNEL` (already on) and survived `olddefconfig`.
+- On 5.10, `DEBUG_SG` adds no struct field (the old `sg_magic` is gone), only inline checks. `DEBUG_CREDENTIALS` adds `subscribers`, `put_addr` and `magic` to `struct cred` (now 184 bytes, magic at offset 16).
+- **ABI change:** all 173 changed `vendor_dlkm`/`vendor_boot` modules have moved import CRCs (1074 distinct symbols, from `__alloc_skb` to `PDE_DATA`), because `struct cred` reaches almost every header through `task_struct`. Safe only because every module ships with the kernel; test modules for build 39 or older won't load.
+- **Proof, `DEBUG_CREDENTIALS`** (`lineage-build/port/credcheck.sh [credcheck.ko]`, root; module source in `port/credcheck/`). The module takes fresh credentials from `prepare_creds()`, checks the magic, overwrites it, asks `creds_are_invalid()`, and puts it back before `abort_creds()`, so it reports instead of hitting `BUG()`. Kprobes count calls to the checkers for 5 s while the script runs execs from a second shell.
+  - Build 39 (control): none of `creds_are_invalid`, `__invalid_creds`, `__validate_process_creds`, `validate_creds_for_do_exit` in `/proc/kallsyms`.
+  - Build 40: all four present; magic `0x43736564` = `CRED_MAGIC`; fresh creds valid, corrupted creds invalid (`RESULT PASS`); 5811 `creds_are_invalid` and 529 `__validate_process_creds` calls in 5 s. `validate_creds_for_do_exit` got 0 hits: LTO inlined it into `do_exit`, which reaches `__validate_process_creds` directly.
+  - Output in `port/credcheck-b39.txt`, `credcheck-b40.txt`.
+- **Proof, `DEBUG_SG`** (`lineage-build/port/bugtable.py <vmlinux> scatterlist.h`, from the vmlinux, since a runtime trip would panic). It counts `__bug_table` entries (`GENERIC_BUG_RELATIVE_POINTERS` and `DEBUG_BUGVERBOSE` record file and line for each) by source line. Build 39: 37 sites, all at `scatterlist.h:95` (the always-on alignment check). Build 40: 252 sites, the same 37 plus 80 at line 97 (`sg_assign_page`), 104 at line 127 (`sg_page`) and 31 at line 143 (`sg_set_buf`). Output in `port/sgcheck-b39.txt`, `sgcheck-b40.txt`. No driver tripped a check during boot or `kcheck` (storage, USB, Wi-Fi, camera, crypto, modem all use scatterlists).
+- **Cost:** not measured. `DEBUG_CREDENTIALS` adds atomic subscriber updates and a magic compare to each credential change and to exec, exit and `open`; `DEBUG_SG` adds a compare and branch per scatterlist helper. No runtime switch exists for an A/B on one kernel.
+- **Boot test: build 40** (`1796154416`, release) in slot B, first boot in 42 s, no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same (`apexd` still running on the first boot); kernel log free of panic, CFI, UBSAN, KASAN, KFENCE and `CRED:` reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth on; empty crash buffer; GmsCompat process up.
+- Fork `android12-5.10` at `fe0a69e2d271`; prebuilt fork commit `5d0db22`.
 
 ## Each release cycle
 
