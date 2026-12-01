@@ -47,7 +47,7 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 | `DEBUG_CREDENTIALS`, `DEBUG_SG` | present in 5.10 |
 | lockdown LSM, confidentiality mode | present since 5.4 |
 | forced module signing, sha256 | feasible because we build every module |
-| max mmap entropy; arm64 stack entropy from mmap entropy | portable |
+| max mmap entropy; arm64 stack entropy from mmap entropy | **done (build 38)**: defconfig plus a 3-line `elf.h` change; see "Hardening 9" below |
 | `RANDOMIZE_KSTACK_OFFSET_DEFAULT` | **done (build 30)**: upstream since 5.13, not in `android12-5.10`; backported, see "Hardening 1" below |
 | `ARM64_BTI_KERNEL` | present since 5.8, but the Cortex-A78/A55 cores are ARMv8.2 and lack BTI, so it does nothing here |
 | `RANDSTRUCT_FULL` | clang randstruct arrived in 5.19; 5.10 only has the GCC plugin. **Skip** (we build with clang) |
@@ -328,6 +328,26 @@ The kernel's magic sysrq keys now start disabled (mask 0 instead of 1), serial-c
 - **Boot test: build 37** (`1796128521`, release) in slot A, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device (run once the owner unlocked: on a locked phone the pairing screen stays behind the keyguard and no scan runs). The GMS user -1 crash from build 36 shows up here too (docs/06).
 - Installed with the phone locked: `update_engine_client --update --payload=file:///data/ota_package/update.zip --offset=<payload.bin offset> --size=<size> --headers="<payload_properties.txt>"` as root. Without `--update` the client exits 0 in a few ms and does nothing. update_engine logs to `/data/misc/update_engine_log/`, not to logcat. It is about 4 times slower while the phone dozes; `svc power stayon true` plus a wake key fixes that.
 - Fork `android12-5.10` at `aa6938ed09b8`; prebuilt fork commit `6f50b1f`.
+
+### Hardening 9 (2026-12-01): maximum mmap and stack randomization from boot
+
+Two changes. `ARCH_MMAP_RND_BITS` goes from 18 to 24 and `ARCH_MMAP_RND_COMPAT_BITS` from 11 to 16, the maximums for 39-bit VA. Android `init` writes those maximums to `vm.mmap_rnd_bits` and `vm.mmap_rnd_compat_bits` once it runs, so this covers init itself and anything started before that. The stack placement mask follows the same values instead of a hard-wired 18 bits (64-bit) and 11 bits (32-bit), so the sysctls now also widen stack randomization, for every process. GrapheneOS `1e148a5071` (flawedworld) and `ab9f106255` (Daniel Micay).
+
+- Fork commits on `aa6938ed09b8`, branch `mmap-rnd`: `7e621941bf89` (defconfig) and `10e101bf01bf` (`STACK_RND_MASK` in `arch/arm64/include/asm/elf.h` built from `mmap_rnd_bits`/`mmap_rnd_compat_bits`, applied unchanged). The phone runs 32-bit processes (zygote, `mediaserver`, `drmserver`, ...), so the compat value matters.
+- 22 `vendor_dlkm` modules differ from build 37's, but only in the hash suffix of LTO-promoted local symbol names (`pwm_version.llvm.<hash>`) and the build ID: `.text`, `.data`, `.rodata`, `__versions`, `.init.text` and `.exit.text` are byte-identical in all 22. `asm/elf.h` feeds the bitcode hash, not the code.
+- **Proof on the phone** (`lineage-build/port/stackcheck.sh <maps32> 400`, root; `maps32` is a static no-libc ARM binary in `port/stackcheck/` that prints its own `/proc/self/maps`): for 400 fresh execs each, how far below the top of user space the `[stack]` ends, and with `REBOOTS=n` where init's stack and highest mapping sit on each boot.
+
+  | | build 37 | build 38 |
+  |---|---|---|
+  | 64-bit exec stack, max below top | 1021 MiB (mask: 1 GiB) | 65508 MiB (mask: 64 GiB) |
+  | 32-bit exec stack, max below top | 7 MiB (mask: 8 MiB) | 255 MiB (mask: 256 MiB) |
+  | init stack below top, per boot | 445, 348, 855, 120 MiB | 5686, 38262 MiB |
+  | init highest mapping below its stack | 1242, 732, 644, 1359 MiB | 95796, 55992 MiB |
+
+  On build 37 the sysctls were already 24/16, yet exec'd stacks stayed inside the old fixed masks. Output in `port/stackcheck-b37.txt`, `stackcheck-b38.txt` (the third build 38 boot sample was lost when the Windows adb server exited; see below).
+- **Cost:** none measured; the mmap base moves down by up to 64 GiB more to leave room for the stack range, out of a 512 GiB address space.
+- **Boot test: build 38** (`1796141746`, release) in slot B, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports (only Trustonic `DEBUG:` lines); functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth on. The crash buffer holds the GmsCompat crashes fixed in build 39 (docs/06).
+- Fork `android12-5.10` at `10e101bf01bf`; prebuilt fork commit `f83b0b8`.
 
 ## Each release cycle
 
