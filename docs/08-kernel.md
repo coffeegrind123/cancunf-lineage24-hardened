@@ -39,7 +39,8 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 | `INIT_ON_FREE_DEFAULT_ON`, zero memory in early boot | **done (build 31)**: `init_on_free` exists since 5.3; early zeroing backported, see "Hardening 2" below |
 | BPF JIT hardening by default | **done (build 32)**: one line, applied unchanged; see "Hardening 3" below |
 | disable `LDISC_AUTOLOAD` | **done (build 33)**: one defconfig line; see "Hardening 4" below |
-| disable `BINFMT_MISC`, TIPC, `HIBERNATION`, memory hotplug, POSIX mqueue; restrict sysrq | config/defaults |
+| disable `BINFMT_MISC` | **done (build 34)**: one defconfig line; see "Hardening 5" below |
+| disable TIPC, `HIBERNATION`, memory hotplug, POSIX mqueue; restrict sysrq | config/defaults |
 | `DEBUG_CREDENTIALS`, `DEBUG_SG` | present in 5.10 |
 | lockdown LSM, confidentiality mode | present since 5.4 |
 | forced module signing, sha256 | feasible because we build every module |
@@ -271,6 +272,17 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
 - **Cost:** none. Only `TIOCSETD` to an unregistered ldisc takes the changed path. `n_hci` (Bluetooth) and `n_mtkstp` (connsys: Wi-Fi, GNSS) register without autoload, and `/proc/tty/ldiscs` is unchanged.
 - **Boot test: build 33** (`1796069674`, release) in slot A, with no pstore panic record. `kcheck.sh check` against build 32: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device. GNSS: GPSTest tracked Galileo and BeiDou satellites with SNR indoors. Suspend with the cable out: 69 cycles and 2 aborts (`alarmtimer`) in 5 minutes of screen-off, no kernel reports.
 - Fork `android12-5.10` at `6669a06c23fa`; prebuilt fork commit `9c02d03`.
+
+### Hardening 5 (2026-12-01): no binfmt_misc
+
+`CONFIG_BINFMT_MISC` is off, so the kernel no longer has the `binfmt_misc` filesystem, which lets root register an interpreter for any file format. Android never uses it, so it is attack surface only. GrapheneOS `e5be7d3ece` (Daniel Micay).
+
+- Fork commit `c2cc7e8d3864` on `6669a06c23fa`, branch `binfmt-misc`: `# CONFIG_BINFMT_MISC is not set` in `dragonheart-frozen_defconfig` (GrapheneOS deletes the `=y` line from `gki_defconfig`).
+- Nothing used it on build 33: listed in `/proc/filesystems` but never mounted, `/proc/sys/fs/binfmt_misc` empty, and no init `.rc` under `/system`, `/vendor` or `/odm`, or in the device and vendor trees, mentions it. Every `vendor_dlkm` module is byte-identical to build 33's; only `Image.gz` and the `vendor_boot` ramdisk changed.
+- **Proof on the phone** (as root): build 33 lists `binfmt_misc` in `/proc/filesystems` and `mount -t binfmt_misc none <dir>` succeeds, showing `register` and `status`. Build 34 lists no `binfmt_misc`, the mount fails with `ENODEV` ("No such device"), and `/proc/sys/fs/binfmt_misc` does not exist. Output in `port/binfmtcheck-b33.txt`, `binfmtcheck-b34.txt`.
+- **Cost:** none.
+- **Boot test: build 34** (`1796108828`, release) in slot B, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device.
+- Fork `android12-5.10` at `c2cc7e8d3864`; prebuilt fork commit `bc3310b`.
 
 ## Each release cycle
 
