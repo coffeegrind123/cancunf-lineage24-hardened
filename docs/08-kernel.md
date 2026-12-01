@@ -41,7 +41,9 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 | disable `LDISC_AUTOLOAD` | **done (build 33)**: one defconfig line; see "Hardening 4" below |
 | disable `BINFMT_MISC` | **done (build 34)**: one defconfig line; see "Hardening 5" below |
 | disable TIPC | **done (build 35)**: defconfig; changes `struct net_device`, see "Hardening 6" below |
-| disable `HIBERNATION`, memory hotplug, POSIX mqueue; restrict sysrq | config/defaults |
+| restrict sysrq: default mask 0, no serial sysrq, ignore `sysrq_always_enabled` | next (build 36): defconfig plus a one-line `sysrq.c` change |
+| disable memory hotplug | defconfig; check that no vendor module imports a hotplug symbol |
+| disable `HIBERNATION`, POSIX mqueue | already off in our config: nothing to do |
 | `DEBUG_CREDENTIALS`, `DEBUG_SG` | present in 5.10 |
 | lockdown LSM, confidentiality mode | present since 5.4 |
 | forced module signing, sha256 | feasible because we build every module |
