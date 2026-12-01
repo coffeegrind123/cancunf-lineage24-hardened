@@ -1,7 +1,7 @@
 From 4e1f7162a7e612f5fe920604adaf88c0f23bdfce Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 25 Dec 2023 21:22:23 +0200
-Subject: [PATCH 52/67] aauto: add definition of restricted
+Subject: [PATCH 52/79] aauto: add definition of restricted
  READ_PRIVILEGED_PHONE_STATE permission
 
 (cherry picked from commit 179e246d8404395a44bb26137c31b6e1cca70621)

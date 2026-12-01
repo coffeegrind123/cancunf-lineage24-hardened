@@ -1,7 +1,7 @@
 From 15728072140fbf97d801b6df149c3d30ffa66a00 Mon Sep 17 00:00:00 2001
 From: inthewaves <inthewaves@pm.me>
 Date: Sun, 2 Aug 2026 00:40:51 -0700
-Subject: [PATCH 31/67] gmscompat: retain RPC provider connection for OOM
+Subject: [PATCH 31/79] gmscompat: retain RPC provider connection for OOM
  adjustment
 
 If GmsCompat's oom_score_adj is greater than the oom_score_adj of a foreground app that depends on

@@ -1,7 +1,7 @@
 From ca7919b492596ff94bb5777293144dfb50a20ac1 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Thu, 22 Oct 2026 02:32:53 +0000
-Subject: [PATCH 45/67] gmscompat: fix an IThirdPartyPayService GmsCore crash
+Subject: [PATCH 45/79] gmscompat: fix an IThirdPartyPayService GmsCore crash
 
 (cherry picked from commit 1a2d680b60df139d87109bbc0f3efad0bc12f0ee)
 ---

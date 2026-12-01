@@ -1,7 +1,7 @@
 From f506545b119df11575bc3d6f9e5dfe1964348c50 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Wed, 29 Jul 2026 13:09:05 +0000
-Subject: [PATCH 33/67] gmscompat: switch privSettingsPutStrings() to
+Subject: [PATCH 33/79] gmscompat: switch privSettingsPutStrings() to
  StringParceledListSlice
 
 The keys and values arrays are getting too large to be transferred directly.

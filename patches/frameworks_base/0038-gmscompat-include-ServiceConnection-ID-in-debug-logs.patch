@@ -1,7 +1,7 @@
 From 53b0f1574d95909696535634684aabb9a1c8e7d3 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Tue, 13 Oct 2026 13:12:50 +0000
-Subject: [PATCH 38/67] gmscompat: include ServiceConnection ID in debug logs
+Subject: [PATCH 38/79] gmscompat: include ServiceConnection ID in debug logs
 
 (cherry picked from commit ddbee5569c601b5397c7666fc17946066a7b2cda)
 ---

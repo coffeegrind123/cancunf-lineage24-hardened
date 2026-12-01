@@ -1,7 +1,7 @@
 From 2bb43a9cb57953ba6419fecb5406c619d06d17ba Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 18 Dec 2023 14:53:20 +0200
-Subject: [PATCH 49/67] aauto: define a restricted version of the MANAGE_USB
+Subject: [PATCH 49/79] aauto: define a restricted version of the MANAGE_USB
  permission
 
 (cherry picked from commit 32d6f90a8ea129ecb66bea6e79d7e34747acf1ea)

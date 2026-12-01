@@ -1,7 +1,7 @@
 From b4a3ada7a68419708cbedfc00a47c1ce2b1151f7 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Sun, 31 Jul 2022 15:29:26 +0300
-Subject: [PATCH 12/67] gosps: support for per-app GrapheneOS-specific
+Subject: [PATCH 12/79] gosps: support for per-app GrapheneOS-specific
  persistent state
 
 Squashed with 0a99fc28522c93149f6d4d4e611ffc1d78a4d7e1 by quh4gko8 <88831734+quh4gko8@users.noreply.github.com>

@@ -1,7 +1,7 @@
 From d59338f8faf7841b11c108da6e179c887fb0fd97 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Sat, 6 Jan 2024 19:42:35 +0200
-Subject: [PATCH 58/67] define READ_LOGS_FULL permission for promptless logcat
+Subject: [PATCH 58/79] define READ_LOGS_FULL permission for promptless logcat
  access
 
 It's used by the LogViewer app.

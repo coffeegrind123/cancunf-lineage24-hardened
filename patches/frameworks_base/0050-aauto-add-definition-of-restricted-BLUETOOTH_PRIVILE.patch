@@ -1,7 +1,7 @@
 From 6913e8874bed694c22e1e8e2c6e364fa1d3b2486 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 18 Dec 2023 16:57:49 +0200
-Subject: [PATCH 50/67] aauto: add definition of restricted
+Subject: [PATCH 50/79] aauto: add definition of restricted
  BLUETOOTH_PRIVILEGED permission
 
 (cherry picked from commit e3475a6f9a451dcff55cbd56e9c032478e2e1393)

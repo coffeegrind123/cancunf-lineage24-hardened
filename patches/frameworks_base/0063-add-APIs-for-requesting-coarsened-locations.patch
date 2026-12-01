@@ -1,7 +1,7 @@
 From 74f62e0665d9df5d9b501dc1af90c02e55a0e5aa Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 26 Oct 2026 02:21:55 +0000
-Subject: [PATCH 63/67] add APIs for requesting coarsened locations
+Subject: [PATCH 63/79] add APIs for requesting coarsened locations
 
 (cherry picked from commit 138e1794535822204f78cf459ed0a4b79f6ab6b0)
 ---

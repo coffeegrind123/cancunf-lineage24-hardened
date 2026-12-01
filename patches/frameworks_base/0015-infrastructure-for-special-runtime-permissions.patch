@@ -1,7 +1,7 @@
 From c75b342b154842e474ffa5b29e2a21b7f3090609 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Thu, 9 Feb 2023 18:53:11 +0200
-Subject: [PATCH 15/67] infrastructure for special runtime permissions
+Subject: [PATCH 15/79] infrastructure for special runtime permissions
 
 Squashed with 8320ef57c9d47c6933c753b69c0279a960752014 by
 Andrew Gunnerson <accounts+github@chiller3.com>

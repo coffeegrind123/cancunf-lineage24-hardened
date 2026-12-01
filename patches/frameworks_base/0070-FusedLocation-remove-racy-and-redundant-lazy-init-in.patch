@@ -1,7 +1,7 @@
 From 1a0eca663d68e5843f21abac97bffff9a7509074 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Wed, 4 Dec 2024 19:23:22 +0200
-Subject: [PATCH 70/78] FusedLocation: remove racy and redundant lazy init in
+Subject: [PATCH 70/79] FusedLocation: remove racy and redundant lazy init in
  Service.onBind()
 
 onBind() is always called immediately after onCreate() for these services. onBind() is called from

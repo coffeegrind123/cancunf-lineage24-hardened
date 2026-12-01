@@ -1,7 +1,7 @@
 From edf1b5deab75054f2f68a282072a67abe1042eee Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Wed, 15 Nov 2023 17:27:18 +0200
-Subject: [PATCH 09/67] add helper class for launching non-standard Settings
+Subject: [PATCH 09/79] add helper class for launching non-standard Settings
  intents
 
 (cherry picked from commit 8ce7f3710197e9b5858bffd35179f5d8dfab250b)

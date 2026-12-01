@@ -1,7 +1,7 @@
 From 45cecdc076e30c16c4106d996bd1eb9d181959a8 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 19 Jun 2023 13:44:41 +0300
-Subject: [PATCH 65/67] add support for hooking LocationManager methods
+Subject: [PATCH 65/79] add support for hooking LocationManager methods
 
 (cherry picked from commit 89c9528313d760f8531f35cf8bef6ceaaab10b3a)
 ---

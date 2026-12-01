@@ -1,7 +1,7 @@
 From acf43cc13d9b5caf317c61671810f795586334ba Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Tue, 4 Aug 2026 08:22:20 +0000
-Subject: [PATCH 34/67] gmscompat: notify about missing POST_NOTIFICATIONS only
+Subject: [PATCH 34/79] gmscompat: notify about missing POST_NOTIFICATIONS only
  for GmsCore
 
 Other GMS components (e.g. Play Store) handle lack of POST_NOTIFICATIONS themselves.

@@ -1,7 +1,7 @@
 From 583df59251ee6ee026dbd748d8adf37785bf1a5f Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Fri, 5 Jun 2026 07:53:46 +0000
-Subject: [PATCH 30/67] bypass pairip for apps that are verified by the Play
+Subject: [PATCH 30/79] bypass pairip for apps that are verified by the Play
  Store source stamp
 
 (cherry picked from commit 8c65822a388c8b62e8a980adb042fac0f4501f61)

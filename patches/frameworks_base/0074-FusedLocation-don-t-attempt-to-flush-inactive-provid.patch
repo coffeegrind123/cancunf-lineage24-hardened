@@ -1,7 +1,7 @@
 From b2b53204b07b1c8cfdbbcdfcdadb2eacff9cf345 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Fri, 28 Feb 2025 17:34:20 +0200
-Subject: [PATCH 74/78] FusedLocation: don't attempt to flush inactive
+Subject: [PATCH 74/79] FusedLocation: don't attempt to flush inactive
  providers
 
 Flush of inactive (unregistered or never registered) provider throws an exception which crashes

@@ -1,7 +1,7 @@
 From a0962ddcd24bd8d66a0f1c6bf56492544826aa3c Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 18 Dec 2023 14:54:30 +0200
-Subject: [PATCH 48/67] define READ_DEVICE_SERIAL_NUMBER permission for
+Subject: [PATCH 48/79] define READ_DEVICE_SERIAL_NUMBER permission for
  Build.getSerial() access
 
 Build.getSerial() is protected with the very broad READ_PRIVILEGED_PHONE_STATE permission.

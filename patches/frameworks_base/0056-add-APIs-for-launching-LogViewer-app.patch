@@ -1,7 +1,7 @@
 From 93a2d8a516480819f0d71656f4371f7893138b80 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Sat, 6 Jan 2024 19:45:07 +0200
-Subject: [PATCH 56/67] add APIs for launching LogViewer app
+Subject: [PATCH 56/79] add APIs for launching LogViewer app
 
 (cherry picked from commit 46f6fc49d39605b1c8c4a99f79be09fc32490b7e)
 ---

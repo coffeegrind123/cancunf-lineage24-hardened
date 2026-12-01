@@ -1,7 +1,7 @@
 From 84eed851bcfa87b692bc5c2bf358c72a65d01778 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Tue, 2 May 2023 18:39:28 +0300
-Subject: [PATCH 69/78] add GNSS PSDS setting
+Subject: [PATCH 69/79] add GNSS PSDS setting
 
 Adapted: LineageOS gates PSDS downloads with its own Assisted GPS switch
 (Settings.Global.ASSISTED_GPS_ENABLED). Both are kept: PSDS is

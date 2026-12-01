@@ -1,7 +1,7 @@
 From 2bd5315aeef087066a45f48c0606012ab766baa4 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Thu, 22 Jun 2023 11:02:38 +0300
-Subject: [PATCH 04/67] add system package check methods to PackageUtils
+Subject: [PATCH 04/79] add system package check methods to PackageUtils
 
 (cherry picked from commit 1e64c97aba59afc288b9e2916efc14a4b4f25d0f)
 ---

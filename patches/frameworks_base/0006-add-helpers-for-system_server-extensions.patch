@@ -1,7 +1,7 @@
 From 4eb9a6599f3186a62bd785672ef23723c1f6653e Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Sun, 31 Jul 2022 10:06:14 +0300
-Subject: [PATCH 06/67] add helpers for system_server extensions
+Subject: [PATCH 06/79] add helpers for system_server extensions
 
 (cherry picked from commit 164035d8d4dbb1fd41c0107b2f4eeb965284327c)
 ---

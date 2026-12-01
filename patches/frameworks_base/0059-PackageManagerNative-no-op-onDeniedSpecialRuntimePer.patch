@@ -1,7 +1,7 @@
 From db113a5044a9a98c9d8addbf76b1a1e90b5e7fa4 Mon Sep 17 00:00:00 2001
 From: lineage-build <build@localhost>
 Date: Sun, 15 Nov 2026 20:24:11 +0000
-Subject: [PATCH 59/67] PackageManagerNative: no-op
+Subject: [PATCH 59/79] PackageManagerNative: no-op
  onDeniedSpecialRuntimePermissionOp
 
 IPackageManagerNative declares it since GrapheneOS c35f173a11. Its

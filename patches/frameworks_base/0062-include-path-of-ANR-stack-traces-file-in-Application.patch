@@ -1,7 +1,7 @@
 From 42d3db273c4fad5d1755d5a1bd767683eca383ef Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 7 Oct 2024 18:59:24 +0300
-Subject: [PATCH 62/67] include path of ANR stack traces file in
+Subject: [PATCH 62/79] include path of ANR stack traces file in
  ApplicationErrorReport
 
 ANR stack traces file contains stack traces of all app's threads and of all threads of relevant or

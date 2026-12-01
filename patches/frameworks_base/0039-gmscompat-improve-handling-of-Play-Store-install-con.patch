@@ -1,7 +1,7 @@
 From 1b8277f6bf060df8ca23dce0770d3f4b6c3a39e5 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Tue, 13 Oct 2026 13:19:57 +0000
-Subject: [PATCH 39/67] gmscompat: improve handling of Play Store install
+Subject: [PATCH 39/79] gmscompat: improve handling of Play Store install
  confirmation dialogs
 
 This change together with the corresponding GmsCompat app change fixes "action required"

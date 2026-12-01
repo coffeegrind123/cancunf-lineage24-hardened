@@ -1,7 +1,7 @@
 From 4bc7ce050f12dda82b30b1572f1f3c913cf6c7a5 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 18 Dec 2023 19:28:25 +0200
-Subject: [PATCH 53/67] aauto: define ASSOCIATE_COMPANION_DEVICES_RESTRICTED
+Subject: [PATCH 53/79] aauto: define ASSOCIATE_COMPANION_DEVICES_RESTRICTED
  permission
 
 (cherry picked from commit 9098eca59062d57ba383d5059e0736d0af0c70be)

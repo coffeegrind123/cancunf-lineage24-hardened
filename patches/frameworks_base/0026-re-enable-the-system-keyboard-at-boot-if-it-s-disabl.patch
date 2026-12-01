@@ -1,7 +1,7 @@
 From c5b2e0ff2f968fb81ecce3cf20c9c1824727272a Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Tue, 6 Jan 2026 14:47:16 +0000
-Subject: [PATCH 26/67] re-enable the system keyboard at boot if it's disabled
+Subject: [PATCH 26/79] re-enable the system keyboard at boot if it's disabled
 
 (cherry picked from commit e1ef271515ef17d8436a8ac20b5b94ebd47dff14)
 ---

@@ -1,7 +1,7 @@
 From c058b15f419efa21a6866e873525f8212625b075 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Wed, 21 Oct 2026 05:10:12 +0000
-Subject: [PATCH 44/67] gmscompat: add debug-build option to bypass installer
+Subject: [PATCH 44/79] gmscompat: add debug-build option to bypass installer
  checks for GMS packages
 
 (cherry picked from commit bc2dc5668848c7dbecbb0b5c5b5c09917430cc5a)

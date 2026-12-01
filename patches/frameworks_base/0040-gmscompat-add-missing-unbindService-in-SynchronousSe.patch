@@ -1,7 +1,7 @@
 From 3700bb115b25715c84e3d51a205bc56c3ac7e33c Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Thu, 15 Oct 2026 15:19:21 +0000
-Subject: [PATCH 40/67] gmscompat: add missing unbindService() in
+Subject: [PATCH 40/79] gmscompat: add missing unbindService() in
  SynchronousServiceBinding
 
 (cherry picked from commit 1ead428547099c4af83882673f26bd166f3232d2)

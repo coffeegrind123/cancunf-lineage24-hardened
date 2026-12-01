@@ -1,7 +1,7 @@
 From dc0f8273e329fa0aa0dacbca197e3bce74725169 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Tue, 16 May 2023 15:55:14 +0300
-Subject: [PATCH 22/67] infrastructure for the Contact Scopes feature
+Subject: [PATCH 22/79] infrastructure for the Contact Scopes feature
 
 (cherry picked from commit df9421c77902203383e28ad9b4a95c147ec9edc9)
 ---

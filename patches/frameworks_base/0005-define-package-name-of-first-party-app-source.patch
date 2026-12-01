@@ -1,7 +1,7 @@
 From fe341a80dce5b6ec02536c86036d8ddb4ed12aa5 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Wed, 3 Jan 2024 15:26:50 +0200
-Subject: [PATCH 05/67] define package name of first-party app source
+Subject: [PATCH 05/79] define package name of first-party app source
 
 (cherry picked from commit 927469654d1c151d5207fa6512213f7e515d0e53)
 ---

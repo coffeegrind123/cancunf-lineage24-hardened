@@ -1,7 +1,7 @@
 From 0b7802d94661c3d99de90a38b0e7c6f4d2f30a77 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Fri, 3 Mar 2023 08:57:45 +0200
-Subject: [PATCH 68/78] add GNSS SUPL setting
+Subject: [PATCH 68/79] add GNSS SUPL setting
 
 (cherry picked from commit 1259408b527e09dd4b2218a8c6233e53e8e03d93)
 Change-Id: If4eba9c4de0d3f742b3c4cb6a72357417f07c043

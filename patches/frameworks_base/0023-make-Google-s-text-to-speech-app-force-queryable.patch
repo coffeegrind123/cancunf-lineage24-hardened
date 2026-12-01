@@ -1,7 +1,7 @@
 From b0e2fbc98c0b743119ec721a47db716f74753b12 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 25 Nov 2024 17:46:55 +0200
-Subject: [PATCH 23/67] make Google's text-to-speech app force-queryable
+Subject: [PATCH 23/79] make Google's text-to-speech app force-queryable
 
 Google TTS app is forceQueryable on stock OS. Third-party apps expect to be able to query it without
 holding the QUERY_ALL_PACKAGES permission.

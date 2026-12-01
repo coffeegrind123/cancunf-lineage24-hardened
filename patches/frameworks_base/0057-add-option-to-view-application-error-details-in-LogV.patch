@@ -1,7 +1,7 @@
 From cb012d6d9741e827e86e8f66b63142208cc44961 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 8 Aug 2022 19:03:37 +0300
-Subject: [PATCH 57/67] add option to view application error details in
+Subject: [PATCH 57/79] add option to view application error details in
  LogViewer app
 
 Adds a "Show details" item to crash and ANR (app not responding) dialogs which opens the LogViewer

@@ -1,7 +1,7 @@
 From cb3570e60c62b2535e0fe0b94627d123706881c3 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Sun, 24 Sep 2023 13:12:49 +0300
-Subject: [PATCH 46/67] add base class for complex per-app switches
+Subject: [PATCH 46/79] add base class for complex per-app switches
 
 (cherry picked from commit 4e8c036fae5383e821eab3805ea3c8a4a9ee04e1)
 ---

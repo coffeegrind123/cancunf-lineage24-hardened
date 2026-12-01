@@ -1,7 +1,7 @@
 From f6bc536451771be0f60909af8311eef80536a08f Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Sun, 12 Feb 2023 19:38:02 +0200
-Subject: [PATCH 03/67] extsettings: add a set of helper classes for defining
+Subject: [PATCH 03/79] extsettings: add a set of helper classes for defining
  system settings
 
 (cherry picked from commit 4e2e1b45a7bd30e3e20007b96ba90d46903f1a89)

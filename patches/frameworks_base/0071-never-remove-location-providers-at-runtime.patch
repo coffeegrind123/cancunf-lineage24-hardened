@@ -1,7 +1,7 @@
 From 594a1cd6af24c0cc8534f40165f40e95d06a6fa6 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Wed, 4 Dec 2024 19:25:13 +0200
-Subject: [PATCH 71/78] never remove location providers at runtime
+Subject: [PATCH 71/79] never remove location providers at runtime
 
 Location providers aren't expected to be removed at runtime by the apps and by the OS itself.
 

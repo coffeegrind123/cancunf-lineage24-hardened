@@ -1,7 +1,7 @@
 From 2e75dce8c0f261093c273a0a2333f59b42ac168c Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Fri, 19 Jun 2026 20:30:35 +0000
-Subject: [PATCH 01/67] define resource ID ranges for GrapheneOS framework
+Subject: [PATCH 01/79] define resource ID ranges for GrapheneOS framework
  resources
 
 AOSP resource IDs must not be changed since packages that are extracted from stock OS rely on them.

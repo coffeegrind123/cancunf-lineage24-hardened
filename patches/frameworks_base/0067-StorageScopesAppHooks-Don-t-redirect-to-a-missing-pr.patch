@@ -1,7 +1,7 @@
 From 20510239f1fd3a039518c62f065dca8e96fe5ffb Mon Sep 17 00:00:00 2001
 From: lineage-build <build@localhost>
 Date: Mon, 16 Nov 2026 15:13:48 +0000
-Subject: [PATCH 67/67] StorageScopesAppHooks: Don't redirect to a missing
+Subject: [PATCH 67/79] StorageScopesAppHooks: Don't redirect to a missing
  prompt
 
 The Storage Scopes infrastructure (GrapheneOS c3783c2c35, ported as a

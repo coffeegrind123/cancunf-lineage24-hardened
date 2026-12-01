@@ -1,7 +1,7 @@
 From 08d581a53b0dd711dfdd11ab281db895c4824abe Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 19 Jun 2023 13:46:06 +0300
-Subject: [PATCH 66/67] improve compat with apps that try to access network
+Subject: [PATCH 66/79] improve compat with apps that try to access network
  location provider
 
 If there's no network location provider:

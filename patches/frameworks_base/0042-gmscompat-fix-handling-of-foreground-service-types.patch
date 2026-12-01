@@ -1,7 +1,7 @@
 From 837378ebe6a6b80db090f5c2e855b3784170e304 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Tue, 20 Oct 2026 02:53:31 +0000
-Subject: [PATCH 42/67] gmscompat: fix handling of foreground service types
+Subject: [PATCH 42/79] gmscompat: fix handling of foreground service types
 
 (cherry picked from commit 26b3616b59b29f1ca67c74d73e9cc5204c1d99e8)
 ---

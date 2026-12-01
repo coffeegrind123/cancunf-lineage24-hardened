@@ -1,7 +1,7 @@
 From f9ed4cee7e727f0034494945e718c86493ad7add Mon Sep 17 00:00:00 2001
 From: soupslurpr <92235850+soupslurpr@users.noreply.github.com>
 Date: Sun, 27 Jul 2025 02:55:06 -0700
-Subject: [PATCH 77/78] require android.permission.INTERNET to use geocoder
+Subject: [PATCH 77/79] require android.permission.INTERNET to use geocoder
 
 Apps can use it to exfiltrate data to a server.
 

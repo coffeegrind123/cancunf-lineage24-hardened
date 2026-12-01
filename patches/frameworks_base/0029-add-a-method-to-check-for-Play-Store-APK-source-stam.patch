@@ -1,7 +1,7 @@
 From ef7d8f247be95fce004a0de863d33fb9f2be70ac Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Sat, 6 Jun 2026 17:34:21 +0000
-Subject: [PATCH 29/67] add a method to check for Play Store APK source stamp
+Subject: [PATCH 29/79] add a method to check for Play Store APK source stamp
 
 (cherry picked from commit 35c592d840642ee9591a9737e6ae41a22c5c5827)
 ---

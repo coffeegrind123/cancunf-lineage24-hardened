@@ -1,7 +1,7 @@
 From e24f571bc8cb225dfd52700cf645f624a3db3d6c Mon Sep 17 00:00:00 2001
 From: inthewaves <inthewaves@pm.me>
 Date: Wed, 18 Feb 2026 21:02:52 -0800
-Subject: [PATCH 27/67] [temporary] gmscompat: add TODO for USE_ICC_AUTH for
+Subject: [PATCH 27/79] [temporary] gmscompat: add TODO for USE_ICC_AUTH for
  RCS in Android 17
 
 (cherry picked from commit 6f19617ab360c75cbf947b3a99874d5ea1ad7cc2)

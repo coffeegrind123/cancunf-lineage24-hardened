@@ -63,6 +63,9 @@ a5d3c64a85 aauto: add definition of restricted WIFI_PRIVILEGED permission
 9098eca590 aauto: define ASSOCIATE_COMPANION_DEVICES_RESTRICTED permission
 ```
 
+Added 2026-12-01 (build 39), after the list above: `efd5173277` disable package parser cache. `38e9327d88` keeps each package's ID in a field the parser cache doesn't store, so without this commit GmsCompat only worked on the first boot after an update (see "Fixed: GmsCompat off ..." below).
+
+
 The last six define the restricted permissions that `AndroidAutoHooks` (added by the core commit) grants to Android Auto. They were found by checking that every permission named in ported code is declared in the framework manifest.
 
 Found by the first compile (methods and fields on existing classes, which the checks above don't cover):
@@ -206,9 +209,17 @@ Defaults are GrapheneOS's: SUPL and PSDS through GrapheneOS's servers, network l
 
 **A second build bug turned up on the way: the build fingerprint never changed.** With the default `BUILD_NUMBER` (`eng.<user>`), `build/make/core/sysprop.mk` takes the incremental from the build date, but the fingerprint keeps `eng.build`. PackageManagerService decides whether a boot is an OS upgrade from the partitions fingerprint (`mIsUpgrade`), so it never treated an OTA as one and skipped its upgrade work. `build/build.sh` now sets `BUILD_NUMBER` (and `BUILD_DATETIME`) to the build's epoch time, so each build has its own fingerprint and the incremental keeps its format. This did not cause the missing grants: those are keyed on the incremental, which already changed with every build.
 
-## Open: GMS broadcast to user -1 (seen 2026-12-01)
+## Fixed: GmsCompat off on every boot but the first after an update (2026-12-01, build 39)
 
-On build `1796122421`, GMS 26.40.32 (installed 2026-11-16, not updated since) crashes a background worker on every boot: `NetworkMonitorImpl.onAvailable` leads to `sendBroadcastAsUser(..., UserHandle.ALL)`, and `ActivityManager` refuses it with `SecurityException: ... asks to run as user -1 but is calling from uid u0a152; this requires android.permission.INTERACT_ACROSS_USERS_FULL`. GMS restarts the process. No earlier build's `kcheck` crash buffer showed it, and build 36 changed only the kernel, so the likely trigger is a GMS code path switched on by server-side config. GrapheneOS's GmsCompat redirects such calls for the user GMS runs as; check whether our port lacks the hook (`GmsHooks`, `sendBroadcastAsUser`) or whether GrapheneOS's own config added it later.
+**Symptom:** "Google Play Store keeps stopping". Play Store crashed in `UserManager.getUsers()` (`MANAGE_USERS`), then in its own recovery mode (`SafeSelfUpdateService` foreground-service start); GMS crashed at startup (`SingletonComponentRouterProvider requests FLAG_SINGLE_USER`, from AMS `isSingleton()`) and in `sendBroadcastAsUser(..., USER_ALL)`. The dropbox showed the same crashes from 2026-11-29 on (its oldest records); they were never caused by a kernel build.
+
+**Cause:** every crash site is a hook that runs only when GmsCompat is enabled for the app (`GmcUserManager`, `ContextImpl`'s user translation, AMS `isSingleton()`'s `GmsCompat.isEnabledFor()`), and GmsCompat is enabled by the package ID that `PackageExtInit` assigns while parsing the APK (name plus signing certificate). That ID lives in `PackageImpl.ext`, which the package parser cache does not parcel. GrapheneOS turns the cache off (`efd5173277`, "disable package parser cache"); our port had taken the package-ID code (`ad091a7df6`) but not that commit. So the ID was set on the first boot after an OTA (the cache is keyed by build fingerprint) and lost on every later boot, which loaded GMS and Play Store from `/data/system/package_cache/`.
+
+**Proof (build 37 and 38):** deleting the two packages' cache entries and rebooting gave `PackageExtInit: set packageId of com.android.vending to 3` / `com.google.android.gms to 2`, the `app.grapheneos.gmscompat` process, and no crashes; the next plain reboot (loading from the cache) gave no `set packageId`, no GmsCompat process, and GMS crashing within 30 s. On build 36 the first boot after the OTA crashed too, because `system_server` restarted once (see docs/08 "Hardening 7") and the second instance read the cache the first had written.
+
+**Fix:** `patches/frameworks_base/0079` (GrapheneOS `efd5173277`, unchanged): the cache is disabled and `/data/system/package_cache` is deleted at boot. On build 39 (`1796144789`) three plain reboots in a row each had the GmsCompat process and an empty crash buffer.
+
+**Cost:** every boot parses every package. Package scan (`boot_progress_pms_start` to `pms_ready`) went from about 1.0 s (build 38, same kernel) to about 2.4 s, and `enable_screen` from 16.7 s to 18.1 s (`lineage-build/port/pmsbench.sh`; output `pmsbench-b38.txt`, `pmsbench-b39.txt`).
 
 ## Signing
 

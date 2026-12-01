@@ -1,7 +1,7 @@
 From 120ec7ec24ba16134b800a9bf5fa92a0bbcbb6f7 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Fri, 18 Aug 2023 12:21:13 +0300
-Subject: [PATCH 08/67] AppBindArgs: infrastructure for passing extra args to
+Subject: [PATCH 08/79] AppBindArgs: infrastructure for passing extra args to
  app process init
 
 (cherry picked from commit 9fc43452cea2eb1b531baf2aca68c930fc1e02fa)

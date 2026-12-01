@@ -1,7 +1,7 @@
 From 676db4c28848e8212ccd4c6d3bc98da7287eabe3 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Wed, 26 Feb 2025 12:14:37 +0200
-Subject: [PATCH 60/67] add getter for PackageManagerService.mContext
+Subject: [PATCH 60/79] add getter for PackageManagerService.mContext
 
 (cherry picked from commit 94220f895f2db1d4f7340914f8b9d51c7d40c8c5)
 ---

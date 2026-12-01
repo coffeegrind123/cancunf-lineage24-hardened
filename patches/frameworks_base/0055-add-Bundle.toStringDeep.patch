@@ -1,7 +1,7 @@
 From 499d039b7b39f4ea766b3330db648d2c82e7e930 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 7 Oct 2024 14:54:03 +0300
-Subject: [PATCH 55/67] add Bundle.toStringDeep()
+Subject: [PATCH 55/79] add Bundle.toStringDeep()
 
 (cherry picked from commit e8593514a6e35a3008ef6eb6918407876b411597)
 ---

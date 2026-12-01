@@ -1,7 +1,7 @@
 From ad091a7df609955162190b08cd3e78032192ba69 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Wed, 20 Dec 2023 13:04:44 +0200
-Subject: [PATCH 10/67] infrastructure for custom handling of known packages
+Subject: [PATCH 10/79] infrastructure for custom handling of known packages
 
 (cherry picked from commit 38e9327d88d2d44935b099d0245f8e2027e443ae)
 (fixup squashed in: cherry picked from commit 2aa96626f5b5dca9b3d5709035a7561496b4d3da)

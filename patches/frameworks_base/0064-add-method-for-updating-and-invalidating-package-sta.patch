@@ -1,7 +1,7 @@
 From 8757a8a02901176c2aec4d42fd173d4991137450 Mon Sep 17 00:00:00 2001
 From: inthewaves <inthewaves@pm.me>
 Date: Fri, 20 Feb 2026 04:50:14 -0800
-Subject: [PATCH 64/67] add method for updating and invalidating package state
+Subject: [PATCH 64/79] add method for updating and invalidating package state
 
 (This commit could probably be combined with commit "add method for updating cached package
 permission state", 360638e0a1d8c61ad0b3696360535ed182f6f19e)

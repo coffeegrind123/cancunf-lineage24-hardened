@@ -1,7 +1,7 @@
 From e3131ff8f1b346726f1cee88a8207109c3b1313a Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Fri, 9 Oct 2026 06:08:33 +0000
-Subject: [PATCH 36/67] gmscompat: improve support for dev-build-only test
+Subject: [PATCH 36/79] gmscompat: improve support for dev-build-only test
  packages
 
 (cherry picked from commit 836955e8b7e4747f55585cb5586b4986c9ce5bc5)

@@ -1,7 +1,7 @@
 From db16e4ea2f589d9c434294fe8814eb60db9ed1e4 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Wed, 15 Nov 2023 17:26:29 +0200
-Subject: [PATCH 02/67] add constants for some system package names
+Subject: [PATCH 02/79] add constants for some system package names
 
 (cherry picked from commit 445380e2c86281f1f5d1050afffb29eb5fe91bf5)
 ---

@@ -1,7 +1,7 @@
 From 65b1dfc30de630036c7f90320d869797ffe508d7 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Tue, 9 Jan 2024 11:38:03 +0200
-Subject: [PATCH 20/67] add config for Pixel Camera Services
+Subject: [PATCH 20/79] add config for Pixel Camera Services
 
 (cherry picked from commit 948523d8527fb618d19b6286d71b4a9ef18287ab)
 ---

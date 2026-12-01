@@ -1,7 +1,7 @@
 From da699eaa165aec06d654b4aaa681331389ede013 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Wed, 19 Aug 2026 17:37:00 +0000
-Subject: [PATCH 35/67] gmscompat: fix
+Subject: [PATCH 35/79] gmscompat: fix
  PackageInstaller.installPackageArchived() stub
 
 Play Store expects EXTRA_STATUS_MESSAGE to always be present.

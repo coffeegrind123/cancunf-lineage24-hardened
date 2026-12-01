@@ -1,7 +1,7 @@
 From 13552f745a20b1485ea57ff108778570ff5d43f6 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Thu, 15 Oct 2026 15:36:56 +0000
-Subject: [PATCH 41/67] gmscompat: don't exit on binder failure of
+Subject: [PATCH 41/79] gmscompat: don't exit on binder failure of
  UncaughtExceptionPreHandler
 
 (cherry picked from commit 55ef4eca218f366e0d37ae6485414b9c99367c6f)

@@ -1,7 +1,7 @@
 From cbe78d4f0c431538175087c11b659d398e7ea866 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Tue, 28 Jul 2026 17:36:22 +0000
-Subject: [PATCH 32/67] gmscompat: prevent GmsCore from being frozen by the
+Subject: [PATCH 32/79] gmscompat: prevent GmsCore from being frozen by the
  cached app freezer
 
 (cherry picked from commit 06bdd44206a398c27e2942bb1d1102ada4de9e6b)

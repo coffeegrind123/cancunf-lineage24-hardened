@@ -1,7 +1,7 @@
 From 0d8c104455d9d9acf3843243cac52c33579c2cd9 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 18 Dec 2023 19:28:01 +0200
-Subject: [PATCH 13/67] PackageHooks: infrastructure for per-package hooks in
+Subject: [PATCH 13/79] PackageHooks: infrastructure for per-package hooks in
  system_server
 
 (cherry picked from commit 2e27682d05e90dec20e77d00b0b855defdb582c2)
