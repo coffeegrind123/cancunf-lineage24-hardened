@@ -40,7 +40,8 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 | BPF JIT hardening by default | **done (build 32)**: one line, applied unchanged; see "Hardening 3" below |
 | disable `LDISC_AUTOLOAD` | **done (build 33)**: one defconfig line; see "Hardening 4" below |
 | disable `BINFMT_MISC` | **done (build 34)**: one defconfig line; see "Hardening 5" below |
-| disable TIPC, `HIBERNATION`, memory hotplug, POSIX mqueue; restrict sysrq | config/defaults |
+| disable TIPC | **done (build 35)**: defconfig; changes `struct net_device`, see "Hardening 6" below |
+| disable `HIBERNATION`, memory hotplug, POSIX mqueue; restrict sysrq | config/defaults |
 | `DEBUG_CREDENTIALS`, `DEBUG_SG` | present in 5.10 |
 | lockdown LSM, confidentiality mode | present since 5.4 |
 | forced module signing, sha256 | feasible because we build every module |
@@ -283,6 +284,19 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
 - **Cost:** none.
 - **Boot test: build 34** (`1796108828`, release) in slot B, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device.
 - Fork `android12-5.10` at `c2cc7e8d3864`; prebuilt fork commit `bc3310b`.
+
+### Hardening 6 (2026-12-01): no TIPC
+
+`CONFIG_TIPC` is off, so the kernel no longer has the TIPC cluster-messaging protocol (`AF_TIPC`): a large, rarely used network stack that has had remotely and locally reachable memory bugs. GrapheneOS `638f50af1c` (Daniel Micay).
+
+- Fork commit `a79fca0dfcb1` on `c2cc7e8d3864`, branch `tipc`: `# CONFIG_TIPC is not set` in `dragonheart-frozen_defconfig`, and its dependents `TIPC_MEDIA_UDP`, `TIPC_CRYPTO` and `TIPC_DIAG` removed. GrapheneOS's change to the qcom and vivo ABI symbol lists doesn't apply here.
+- Nothing used it on build 34: `/proc/net/protocols` showed TIPC with 0 sockets, and no init `.rc` mentions it.
+- **Not the same thing:** MediaTek GenieZone's `gz_main_mod` and `gz_tz_system` import `tipc_k_connect`, `tipc_k_read` and similar. Those are Trusty IPC (`drivers/misc/mediatek/geniezone/gz-trusty/trusty-ipc.c`), not net/tipc, and they stay. `package`'s symbol closure passed, and on build 35 all `gz_*` modules are live, with `/dev/gz_kree` and `trusty-ipc-dev0` present.
+- **ABI change:** `struct net_device` has a `tipc_ptr` field under `IS_ENABLED(CONFIG_TIPC)` (`include/linux/netdevice.h`), so the struct shrinks. The CRCs of symbols whose types reach it change (`init_net`, `dev_get_by_name`, `device_create`, ...), and 123 `vendor_dlkm` modules differ from build 34's. That is safe only because we build and ship every module together with the kernel; a module built for build 34 won't load on build 35.
+- **Proof on the phone** (`lineage-build/port/tipccheck/tipccheck.c`, a static no-libc binary, run as root): build 34 opens `AF_TIPC` sockets of all four types (RDM, SEQPACKET, STREAM, DGRAM); build 35 gets `EAFNOSUPPORT` for each, and TIPC is gone from `/proc/net/protocols`. The `AF_INET` control opens on both. Output in `port/tipccheck-b34.txt`, `tipccheck-b35.txt`.
+- **Cost:** none.
+- **Boot test: build 35** (`1796114186`, release) in slot A, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device.
+- Fork `android12-5.10` at `a79fca0dfcb1`; prebuilt fork commit `dda2294`.
 
 ## Each release cycle
 
