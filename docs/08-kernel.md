@@ -41,7 +41,7 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 | disable `LDISC_AUTOLOAD` | **done (build 33)**: one defconfig line; see "Hardening 4" below |
 | disable `BINFMT_MISC` | **done (build 34)**: one defconfig line; see "Hardening 5" below |
 | disable TIPC | **done (build 35)**: defconfig; changes `struct net_device`, see "Hardening 6" below |
-| restrict sysrq: default mask 0, no serial sysrq, ignore `sysrq_always_enabled` | next (build 36): defconfig plus a one-line `sysrq.c` change |
+| restrict sysrq: default mask 0, no serial sysrq, ignore `sysrq_always_enabled` | **done (build 36)**: defconfig plus a one-line `sysrq.c` change; see "Hardening 7" below |
 | disable memory hotplug | defconfig; check that no vendor module imports a hotplug symbol |
 | disable `HIBERNATION`, POSIX mqueue | already off in our config: nothing to do |
 | `DEBUG_CREDENTIALS`, `DEBUG_SG` | present in 5.10 |
@@ -299,6 +299,20 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
 - **Cost:** none.
 - **Boot test: build 35** (`1796114186`, release) in slot A, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device.
 - Fork `android12-5.10` at `a79fca0dfcb1`; prebuilt fork commit `dda2294`.
+
+### Hardening 7 (2026-12-01): restricted sysrq
+
+The kernel's magic sysrq keys now start disabled (mask 0 instead of 1), serial-console sysrq (a break on the UART followed by a key) is compiled out, and the `sysrq_always_enabled` boot parameter is ignored. Android's `init.rc` already writes `kernel.sysrq=0` at early-init, so this closes the window before that and the command-line override. GrapheneOS `9781c875ee` and `8041dc5c93` (Daniel Micay).
+
+- Fork commits on `a79fca0dfcb1`, branch `sysrq`: `cfecc34f655e` (`MAGIC_SYSRQ_DEFAULT_ENABLE=0x0`, `MAGIC_SYSRQ_SERIAL` off, and `MAGIC_SYSRQ_SERIAL_SEQUENCE` with it, in `dragonheart-frozen_defconfig`; GrapheneOS's ABI-list removals of `uart_try_toggle_sysrq` don't apply here) and `67aad1352aa0` (`sysrq_always_enabled_setup()` only prints "sysrq always enabled ignored.", applied unchanged).
+- `/proc/sysrq-trigger` stays (`0220 root:system`; llkd and bugreports use it). Its writes skip the sysrq mask, so `echo w` as root works on both builds.
+- `MAGIC_SYSRQ_SERIAL` guards only functions in `serial_core.h`, no struct field, and no shipped module imports `uart_try_toggle_sysrq` or `handle_sysrq`: every `vendor_dlkm` module is byte-identical to build 35's; only `Image.gz` and the `vendor_boot` ramdisk changed.
+- **Proof from the kernel image** (`port/sysrqcheck-b35-vmlinux.txt`, `sysrqcheck-b36-vmlinux.txt`): in build 35's `vmlinux`, `sysrq_enabled` starts at 1 in `.data`, `sysrq_always_enabled` exists, `uart_try_toggle_sysrq` exists, and the string is "sysrq always enabled.". In build 36's, `sysrq_enabled` starts at 0, `sysrq_always_enabled` is gone (nothing writes it any more, so LTO drops it), `uart_try_toggle_sysrq` is gone, and `sysrq_always_enabled_setup` disassembles to a `printk` of "sysrq always enabled ignored." and `return 1`.
+- **Proof on the phone** (root; `port/sysrqcheck-b35.txt`, `sysrqcheck-b36.txt`): `uart_try_toggle_sysrq` is in `/proc/kallsyms` on build 35 and absent on build 36; `kernel.sysrq` is 0 at runtime on both (init); `echo w > /proc/sysrq-trigger` prints "Show Blocked State" on both.
+- **Cost:** none.
+- **Boot test: build 36** (`1796122421`, release) in slot B, with no pstore panic record. `kcheck.sh check` against build 33 after a plain reboot: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device.
+- **Seen on the first boot after the OTA, not caused by this change** (userspace is the same as build 35's): `system_server` aborted once in `StorageManagerService.isHevcDecoderSupported()` -> `MediaCodecList`, with `IllegalArgumentException: lower must be less than or equal to upper` from `VideoCapabilities` parsing, and the runtime restarted (Bluetooth's restart then aborted in HCI init). It did not recur on a plain reboot. Separately, GMS 26.40.32 (unchanged since 2026-11-16) crashes in a background worker on `NetworkMonitorImpl.onAvailable`, because it calls `sendBroadcastAsUser` for user -1 (`USER_ALL`), which GmsCompat doesn't redirect. It shows up on every boot of build 36 and in no earlier build's `kcheck`; open in docs/06.
+- Fork `android12-5.10` at `67aad1352aa0`; prebuilt fork commit `d382b13`.
 
 ## Each release cycle
 
