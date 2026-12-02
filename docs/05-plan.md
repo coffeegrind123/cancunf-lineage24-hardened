@@ -121,7 +121,8 @@ Because both projects share the same AOSP base, most of these should cherry-pick
    - hardening 10: **done 2026-12-01.** `DEBUG_CREDENTIALS` and `DEBUG_SG` ship in build `1796154416`.
    - hardening 11: **done 2026-12-02.** Slab canaries ship in build `1796196197`. On the phone, a 1-byte overflow then free, an A-B-A double free and a usercopy from a freed object each hit `BUG()`; build 40 caught none of them. Cost: about 110 MiB more slab (power-of-two kmalloc objects double in size) and 3 to 14% per alloc+free pair.
    - hardening 12: **done 2026-12-02.** The softirq table, slab allocator state and 18 sysctl bounds are read-only after boot in build `1796205546`. On the phone, writing any of nine of them faults; build 41 accepted all nine writes.
-   - next: the rest of list B in 08-kernel.md (`brk` and argument-block randomization, page-sanitization verification, wrong-cache `kmem_cache_free`, KFENCE and `BUG_ON_DATA_CORRUPTION`), one feature per build; lockdown and forced module signing last; a Google merge each release cycle.
+   - hardening 13: **done 2026-12-02.** The heap start (`brk`) and the argument block get random low bits, and the heap starts at least one page after `.bss`, in build `1796215254`. On the phone, 194 of 200 execs started the heap at distinct page offsets; build 42 always used offset 0.
+   - next: the rest of list B in 08-kernel.md (page-sanitization verification, wrong-cache `kmem_cache_free`, KFENCE and `BUG_ON_DATA_CORRUPTION`), one feature per build; lockdown and forced module signing last; a Google merge each release cycle.
 10. **Pixel look and feel**: Pixel fonts, sounds, clocks, ThemePicker and optionally Pixel Launcher, from PixelOS's Pixel vendor repos. Details in the section below.
 
 ## Phase 6: pi with free access to the system
