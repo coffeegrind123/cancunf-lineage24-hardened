@@ -45,8 +45,8 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 | disable memory hotplug, randomize the linear map again | **done (build 37)**: defconfig plus a revert; changes `struct zone`, see "Hardening 8" below |
 | disable `HIBERNATION`, POSIX mqueue | already off in our config: nothing to do |
 | `DEBUG_CREDENTIALS`, `DEBUG_SG` | **done (build 40)**: two defconfig lines; `DEBUG_CREDENTIALS` changes `struct cred`, see "Hardening 10" below |
-| lockdown LSM, confidentiality mode | present since 5.4 |
-| forced module signing, sha256 | feasible because we build every module |
+| lockdown LSM, confidentiality mode | present since 5.4. **Needs forced module signing first:** on 5.10, lockdown refuses unsigned modules (`LOCKDOWN_MODULE_SIGNATURE`). Confidentiality mode also blocks all of tracefs (perfetto, `atrace`, tracepoint BPF programs), kprobes, writable debugfs and BPF kernel reads; GrapheneOS's 6.1 has the same checks |
+| forced module signing, sha256 | feasible because we build every module. `build/kernel.sh` strips modules after `modules_install`, which would drop an appended signature: sign after the strip |
 | max mmap entropy; arm64 stack entropy from mmap entropy | **done (build 38)**: defconfig plus a 3-line `elf.h` change; see "Hardening 9" below |
 | `RANDOMIZE_KSTACK_OFFSET_DEFAULT` | **done (build 30)**: upstream since 5.13, not in `android12-5.10`; backported, see "Hardening 1" below |
 | `ARM64_BTI_KERNEL` | present since 5.8, but the Cortex-A78/A55 cores are ARMv8.2 and lack BTI, so it does nothing here |
