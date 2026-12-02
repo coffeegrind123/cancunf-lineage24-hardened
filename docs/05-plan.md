@@ -123,7 +123,8 @@ Because both projects share the same AOSP base, most of these should cherry-pick
    - hardening 12: **done 2026-12-02.** The softirq table, slab allocator state and 18 sysctl bounds are read-only after boot in build `1796205546`. On the phone, writing any of nine of them faults; build 41 accepted all nine writes.
    - hardening 13: **done 2026-12-02.** The heap start (`brk`) and the argument block get random low bits, and the heap starts at least one page after `.bss`, in build `1796215254`. On the phone, 194 of 200 execs started the heap at distinct page offsets; build 42 always used offset 0.
    - hardening 14: **done 2026-12-02.** Every allocated page is checked to still be zero (freed pages are zeroed since hardening 2), in build `1796221647`. On the phone, a write into a freed page now ends in `BUG()` at the next allocation; build 43 handed the dirty page out. Cost about 1.5% on an allocation-heavy benchmark.
-   - next: the rest of list B in 08-kernel.md (wrong-cache `kmem_cache_free`, KFENCE and `BUG_ON_DATA_CORRUPTION`), one feature per build; lockdown and forced module signing last; a Google merge each release cycle.
+   - hardening 15: **done 2026-12-02.** A slab object freed to the wrong cache, and any KFENCE report, now stop the kernel (`BUG_ON_DATA_CORRUPTION`) in build `1796226872`; build 44 only warned and carried on.
+   - list B is done. Next: lockdown LSM (confidentiality mode), then forced module signing, one per build; a Google merge each release cycle.
 10. **Pixel look and feel**: Pixel fonts, sounds, clocks, ThemePicker and optionally Pixel Launcher, from PixelOS's Pixel vendor repos. Details in the section below.
 
 ## Phase 6: pi with free access to the system
