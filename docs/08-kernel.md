@@ -197,6 +197,26 @@ Never tested, because they need something we don't have: calls, SMS and IMS (no 
 
 A Google stable merge ("Each release cycle" below) changes drivers, so it still runs the full list, suspend included.
 
+### Proving checks that end in `BUG()` without a reboot
+
+Many hardening features detect corruption with `BUG()` or `BUG_ON()`. On this phone `kernel.panic_on_oops` is 1, so any such report is a panic: the phone reboots, and the report survives only in pstore. That is why hardening 2 avoided LKDTM's `READ_AFTER_FREE`, and why hardening 10 proved `DEBUG_SG` from the vmlinux instead of tripping a check. Since hardening 11 there is a better way: turn the panic into an ordinary oops for the length of one test.
+
+`panic_on_oops` is a plain sysctl that root can write. With it at 0, a `BUG()` in process context prints the full report to the kernel log (`kernel BUG at <file>:<line>`, `pc`, call trace) and kills only the task that hit it, which exits with status 139. The kernel carries on, tainted (`D`). So:
+
+1. Put the trigger in a test module, behind a procfs (or debugfs) file, so it runs in the context of whatever process writes or reads that file. Don't trigger it at module load: the oops would kill `insmod` with the module half loaded.
+2. As root: save the old value, `echo 0 > /proc/sys/kernel/panic_on_oops`, run the trigger from a throwaway shell (`sh -c 'echo overflow > /proc/canarycheck'`), and put the old value back straight away, whatever the result.
+3. Read the report from `dmesg`. Several tests can run in one boot.
+4. Plain reboot when done, to clear the taint and any state the killed task left behind.
+
+Conditions and pitfalls:
+- **Only where nothing is locked.** An oops in interrupt context, in the idle task or in `init` still panics. A task killed while holding a lock leaves the lock held, and the next task to take it hangs. The slab canary checks run before SLUB takes any lock, so they are safe. For a new check, read the code path to see what is held at the `BUG()`.
+- **Don't `rmmod` a module after an oops in one of its procfs handlers.** The dead task never released the proc entry, so `proc_remove()` waits forever. Run the remaining tests against the loaded module, then reboot.
+- **Never leave `panic_on_oops` at 0.** The script restores it immediately after each test. A reboot also brings back the boot-time value of 1.
+- **MediaTek's exception handler (aee) did not force a reboot on an oops:** three oopses on build 41, and the phone stayed up.
+- A deliberate panic with the pstore record read after the reboot (see "Logs of failed boots") works too. It needs a reboot per test, and the record lives in pstore only until the next boot.
+
+`lineage-build/port/canarycheck.sh` implements steps 1 to 3 for the slab canaries (hardening 11). Reuse its pattern for later checks that end in `BUG()`: `__ro_after_init` write faults, a wrong-cache `kmem_cache_free`, `BUG_ON_DATA_CORRUPTION`.
+
 ### Hardening 1 (2026-11-30): kernel stack offset randomisation
 
 On every system call the kernel stack now starts at a random offset (6 bits, 16-byte steps, up to 1008 bytes), so an exploit can't rely on a fixed stack layout across calls. GrapheneOS turns it on by default (`50d3cc7f0c`); 5.10 lacks the code, so it was backported.
@@ -231,7 +251,7 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
 - **Proof on the phone** (`lineage-build/port/freecheck.sh` loads the test-only `freecheck.ko`, source in `lineage-build/port/freecheck/`). It fills objects with 0xa5, frees them with IRQs off (so nothing on that CPU can reuse them), reads them back and counts the bytes. It also prints the `init_on_alloc`/`init_on_free` static keys. The boot banner (`mem auto-init: ...`) is not available: the log ring here starts about 40 s into boot, and `loglevel=0` keeps it out of the pstore console.
   - build 31: `init_on_alloc=1 init_on_free=1`; **no pattern byte survives** in kmalloc-64/256/1024/4096, a private 512-byte cache, or order-0 and order-2 pages; everything is zero except SLUB's 8-byte freelist word per object.
   - control, build 30: the pattern survives, all of it apart from that freelist word (for example 203,200 of 204,800 bytes for kmalloc-1024 and every byte of the freed pages). The module's import CRCs did not change between the two kernels, so the same `.ko` loads on both.
-  - LKDTM's `READ_AFTER_FREE` was not used: it calls `BUG()` when it finds the memory poisoned, and `panic_on_oops=1` here.
+  - LKDTM's `READ_AFTER_FREE` was not used: it calls `BUG()` when it finds the memory poisoned, and `panic_on_oops=1` here. (Later checks like it use the method in "Proving checks that end in `BUG()` without a reboot".)
 - **Cost**, A/B on one kernel: `freetoggle.ko` (test only) switches the `init_on_free` key off until the next reboot. Off is safe, because the allocator then zeroes on allocation again. On again is not, so there is no switch back, and a reboot restores it. Two pairs (on, off, reboot), `freebench.sh` pinned to cpu7, 5 runs each:
   - 3000 fork+exec+exit: 36.99 vs 35.97 s and 37.25 vs 36.31 s, so **+2.7%**;
   - 512 MiB write to /data with fsync: 1.40 / 1.43 s on vs 1.50 / 1.51 s off. With `init_on_alloc` also on, the page cache gets zeroed at allocation when free-zeroing is off, and at free when it is on, which falls outside the timed write. The cost moves rather than disappears;
@@ -372,7 +392,7 @@ Every SLUB object gets an 8-byte canary right after it (after the free pointer w
 - Fork commits on `fe0a69e2d271`, branch `slab-canary`: `8b8033d422ae` (the canaries), `750fd9d64661` (bulk-alloc error path) and `7bf60642dc51` (ours: compute the canary address with the KASAN tag stripped).
 - **5.10 notes:** the option goes in `init/Kconfig`; `struct page` instead of `struct slab`; 5.10's `build_detached_freelist()` also calls `slab_free_hook()` for KFENCE objects and passes `canary=false`. The option needs `!SLAB_MERGE_DEFAULT`, which was already off; `olddefconfig` gives `CONFIG_SLAB_CANARY=y` by default. Without our third commit, an active KASAN HW-tags setup would have hit `BUG()` on every free: the object pointer carries a different tag at setup, allocation and free, and `__check_heap_object()` strips the tag before it checks. HW tags are inactive here (`arm64.nomte`), so that commit changes nothing on this phone.
 - **ABI change:** `struct kmem_cache` gains two words, so the 80 modules that import slab symbols have new CRCs. A test module built for build 40 or older won't load on 41.
-- **Proof** (`lineage-build/port/canarycheck.sh <ko> [overflow|doublefree|uaf|bench:N]`, root; module source in `port/canarycheck/`). At load, the module prints the layout of a private 64-byte cache and of every kmalloc cache. On a canary kernel it also checks 1000 objects. Each test runs in the writing shell's own context with `panic_on_oops` set to 0 for the duration, so a detection kills only that shell with an oops. Reboot afterwards (the kernel is tainted).
+- **Proof** (`lineage-build/port/canarycheck.sh <ko> [overflow|doublefree|uaf|bench:N]`, root; module source in `port/canarycheck/`). At load, the module prints the layout of a private 64-byte cache and of every kmalloc cache. On a canary kernel it also checks 1000 objects. Each test runs in the writing shell's own context with `panic_on_oops` set to 0 for the duration, so a detection kills only that shell with an oops; see "Proving checks that end in `BUG()` without a reboot" above. Reboot afterwards (the kernel is tainted).
   - Build 40 (control): private cache size 64. A 1-byte overflow followed by a free: "NOT detected". `copy_to_user` from a freed object: "NOT detected"; it copied 64 bytes, 8 of them non-zero (the obfuscated free pointer). The double-free test is refused there: it would corrupt the freelist silently.
   - Build 41: private cache size 72, canary at offset 64. Of 1000 objects, 1000 held the active canary while allocated and 1000 the inactive one after free. The first byte was 0 in all 1000, and the two secrets differ. The overflow (one `0x41` byte at +64, then free) hit `kernel BUG at mm/slub.c:480` (`check_canary`) in `slab_free_freelist_hook` from `kmem_cache_free`. The A, B, A double free hit the same BUG on the second free of A. The usercopy from a freed object hit it in `__check_heap_object` from `__check_object_size`, before any byte was copied. Each time, only the writing shell died (exit 139).
   - From the vmlinux (`bugtable.py <vmlinux> mm/slub.c`): build 41 has 8 inlined `check_canary` BUG sites at `slub.c:480`; build 40 has none. The other 26 `slub.c` sites are unchanged.
