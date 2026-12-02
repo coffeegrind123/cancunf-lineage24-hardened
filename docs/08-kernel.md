@@ -55,7 +55,7 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 
 **B. Self-contained code hardening.** Backport each one and test it.
 - slub random canaries (`fb40683df3`), including canaries on bulk-alloc failure (`e4c76d08d7`): **done (build 41)**, see "Hardening 11" below; costs about 110 MiB of slab here
-- `__ro_after_init` and `__read_only` markings, read-only sysctl constants
+- `__ro_after_init` and `__read_only` markings, read-only sysctl constants: **done (build 42)**, see "Hardening 12" below
 - randomized lower bits of `brk` and of the argument block; `brk` gap guarantee
 - page-sanitization verification
 - `kmem_cache_free` with the wrong cache becomes a bug
@@ -213,6 +213,7 @@ Conditions and pitfalls:
 - **Don't `rmmod` a module after an oops in one of its procfs handlers.** The dead task never released the proc entry, so `proc_remove()` waits forever. Run the remaining tests against the loaded module, then reboot.
 - **Never leave `panic_on_oops` at 0.** The script restores it immediately after each test. A reboot also brings back the boot-time value of 1.
 - **MediaTek's exception handler (aee) did not force a reboot on an oops:** three oopses on build 41, and the phone stayed up.
+- **Kernel addresses from `/proc/kallsyms` read as 0, even for root,** because Android sets `kernel.kptr_restrict`. Lower it to 0 for the lookup and put it back. A test that takes an address must refuse 0: on 2026-12-02 an early `rocheck.sh` passed nine zero addresses and got nine NULL-pointer oopses instead of nine tests.
 - A deliberate panic with the pstore record read after the reboot (see "Logs of failed boots") works too. It needs a reboot per test, and the record lives in pstore only until the next boot.
 
 `lineage-build/port/canarycheck.sh` implements steps 1 to 3 for the slab canaries (hardening 11). Reuse its pattern for later checks that end in `BUG()`: `__ro_after_init` write faults, a wrong-cache `kmem_cache_free`, `BUG_ON_DATA_CORRUPTION`.
@@ -401,6 +402,25 @@ Every SLUB object gets an 8-byte canary right after it (after the free pointer w
 - **Cost, time** (`bench:200000`, 200,000 alloc+free pairs pinned to cpu7, two runs each): private 64-byte cache 84.1/85.8 ns → 86.2/88.7 ns (+3%); `kmalloc(64)` 84.5/84.5 → 90.6/96.1 ns (+7 to 14%). For kmalloc, `init_on_free` now also zeroes the larger padding.
 - **Boot test: build 41** (`1796196197`, release) in slot A, adb back 73 s after an OTA reboot, plain reboot 36 s. `kcheck.sh check` against build 33: the same 321 modules, services the same (`apexd` running on the first boot), kernel log free of panic, CFI, UBSAN, KASAN, KFENCE and `CRED:` reports. functionfs, Wi-Fi, 3 cameras, modem, 12 input devices and GPU all checked. Fingerprint: 0 HAL deaths. Bluetooth on, crash buffer empty.
 - Fork `android12-5.10` at `7bf60642dc51`; prebuilt fork commit `850e247`.
+
+### Hardening 12 (2026-12-02): read-only after boot: softirq table, slab state, sysctl bounds
+
+Variables that are set during boot and never written again move into `.data..ro_after_init`, which `mark_rodata_ro()` maps read-only when boot ends. A kernel write primitive can then no longer change them; the write faults. The targets are classic overwrite targets: the softirq handler table (`softirq_vec`, function pointers), the slab allocator's global state and boot-time configuration, and the minimum and maximum bounds that sysctl handlers check writes against (raise `max_extfrag_threshold` or `long_max`, and the sysctl accepts any value). GrapheneOS `e665e61245` (`__read_only`), `8265b3d2e6`, `edefb0a87e`, `ce25d0993e`, `dde22b2c72`, `f477fb8b15` (Daniel Micay, from PaX's KERNEXEC).
+
+- Fork commits on `7bf60642dc51`, branch `ro-after-init`: `6ab1c000d54c` (`__read_only`), `7e76168d3645` (`softirq_vec`, page-aligned), `6e87e341552d` (`slab_state`, `slab_nomerge`), `c92b777b2c05` (`kmem_cache`), `7dcb980c046e` (`slub_debug`, `slub_debug_string`, `disable_higher_order_debug`, `slub_min_order`, `slub_max_order`, `slub_min_objects`) and `02176a7187f7` (sysctl bounds).
+- **5.10 notes:** the slab commits only needed new context. The sysctl commit is different on 5.10. There, the bounds live in `kernel/sysctl.c` and are mostly writable `static int`s, which is what PaX protected; by 6.1 most had become `const` or moved. So every bound in the file that is only an `extra1`/`extra2` or read-only `.data` is marked: 18 in all. That covers GrapheneOS's set, plus the `SCHED_DEBUG` granularity and tunable-scaling bounds and the `COMPACTION` extfrag bounds. The `const` arrays (`sysctl_vals`, `android_gki_sysctl_vals`, `cap_last_cap`) are left alone: on arm64, `.rodata` turns read-only at the same `mark_rodata_ro()` as `.data..ro_after_init`, so moving them would change nothing. `sixty` isn't built (`LOCKUP_DETECTOR` is off).
+- **Safety check before the build:** a write after `mark_rodata_ro()` would now fault, so every writer of every marked variable was read. All are `__init`: the 11 `open_softirq()` callers (`softirq_init`, `rcu_init`, `init_timers`, `hrtimers_init`, `init_sched_fair_class`, `blk_mq_init`, `irq_poll_setup`, `net_dev_init`), `kmem_cache_init`, `create_kmalloc_caches`, `slab_sysfs_init` (a late initcall, which still runs before `mark_rodata_ro()`), and the `__setup` handlers. `parse_slub_debug_flags()` also runs at cache creation, but it writes `disable_higher_order_debug` only when called with `init=true`, from `setup_slub_debug`. `open_softirq` is not exported, so modules can't write the table.
+- **LTO:** `slab_nomerge` no longer exists in the vmlinux. It starts `true` (`SLAB_MERGE_DEFAULT` is off) and `setup_slab_nomerge` only stores `true`, so LTO folded it into a constant. LTO also renames statics with a `$<hash>` or `.llvm.<n>` suffix; the proof scripts accept both.
+- **ABI:** no import CRC changed. 35 modules differ only in build IDs and LTO hashes (`__versions` identical), so the same test module loads on builds 41 and 42.
+- **Proof, static** (`lineage-build/port/rostatic.py <System.map> <symbols>`; symbol list in `port/rocheck/symbols.txt`). Build 41: all 27 marked variables sit in `.data` (15) or `.bss` (12). Build 42: all 27 sit between `__start_ro_after_init` and `__end_ro_after_init`. Output in `port/rostatic-b41.txt`, `rostatic-b42.txt`.
+- **Proof, runtime** (`lineage-build/port/rocheck.sh <ko> <symbol>:<size> ...`, root; module source in `port/rocheck/`). For each symbol, the module reads the value at its `kallsyms` address and writes the same value back from a throwaway shell, with `panic_on_oops=0` for that one write (see "Proving checks that end in `BUG()` without a reboot"). Nine targets: `softirq_vec`, `kmem_cache`, `slab_state`, `slub_debug`, `slub_min_order`, `ngroups_max`, `long_max`, `hung_task_timeout_max`, `max_extfrag_threshold`.
+  - Build 41 (control): all nine writes succeeded.
+  - Build 42: all nine faulted with `Unable to handle kernel write to read-only memory at virtual address <the symbol>` (ESR `0x9600004e`, a permission fault on a write), and only the writing shell died. Reads still gave the right values (`ngroups_max` 65536, `max_extfrag_threshold` 1000, `long_max` 2^63-1).
+  - The sysctls still enforce their bounds: `vm.extfrag_threshold` takes 500 and rejects 1001, `kernel.ngroups_max` stays read-only, `kernel.hung_task_timeout_secs` takes a write.
+  - Output in `port/rocheck-b41.txt`, `rocheck-b42.txt`.
+- **Cost:** none measurable. The variables only change section; `softirq_vec` now starts on its own page (`__aligned(PAGE_SIZE)` in place of cache-line alignment).
+- **Boot test: build 42** (`1796205546`, release) in slot B, adb back 53 s after the OTA reboot, plain reboot 41 s, no panic record of its own. pstore held build 41's nine oopses from the test run, which shows that pstore keeps oopses as well as panics. `kcheck.sh check` against build 33: the same 321 modules and services; kernel log clean; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; empty crash buffer. Its kernel-log pattern used to match the `BUG:` in Trustonic's `DEBUG:` lines (logged at each PIN unlock); it now looks for `[^E]BUG:` and `kernel BUG at`.
+- Fork `android12-5.10` at `02176a7187f7`; prebuilt fork commit `806ff52`.
 
 ## Each release cycle
 
