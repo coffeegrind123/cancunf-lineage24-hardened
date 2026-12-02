@@ -58,8 +58,7 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 - `__ro_after_init` and `__read_only` markings, read-only sysctl constants: **done (build 42)**, see "Hardening 12" below
 - randomized lower bits of `brk` and of the argument block; `brk` gap guarantee: **done (build 43)**, see "Hardening 13" below
 - page-sanitization verification: **done (build 44)**, see "Hardening 14" below
-- `kmem_cache_free` with the wrong cache becomes a bug
-- kfence respects `BUG_ON_DATA_CORRUPTION`
+- `kmem_cache_free` with the wrong cache becomes a bug, and kfence respects `BUG_ON_DATA_CORRUPTION`: **done (build 45)**, see "Hardening 15" below
 
 **C. Needs GrapheneOS userspace.** Port together with the matching framework feature.
 - **SELinux `tsec_flags`:** restricting dynamic code execution, blocking ptrace, zygote context caching. These back GrapheneOS's per-app exploit-protection settings.
@@ -209,7 +208,7 @@ Many hardening features detect corruption with `BUG()` or `BUG_ON()`. On this ph
 4. Plain reboot when done, to clear the taint and any state the killed task left behind.
 
 Conditions and pitfalls:
-- **Only where nothing is locked, with IRQs on.** A `BUG()` with IRQs off or a spinlock held (hardening 14's page check fires inside the page allocator) still leaves the system running, but dirty: the task exits with a raised `preempt_count` and RCU complains. Start the watcher first, and reboot straight after.
+- **Every oops leaves the kernel somewhat dirty, so always reboot straight after the tests.** After the oopses of hardenings 14 and 15, RCU logged `WARNING ... rcu_eqs_enter` when that CPU next went idle, even after the wrong-cache `BUG()`, which holds no lock. On arm64 5.10 a kernel-mode oops enters the exception path and never leaves it (the task exits instead), which likely leaves RCU's idle accounting unbalanced on that CPU. Worse when the `BUG()` fires with IRQs off or a lock held: the page check (hardening 14) fires inside the page allocator, and the KFENCE report (hardening 15) fires under KFENCE's raw `meta->lock`. The task then exits with a raised `preempt_count`, and a held raw spinlock stays held, so a later user of it spins forever. Read the code path for locks before the run, start the watcher first, and reboot immediately after such a test.
 - **Where it still panics or hangs.** An oops in interrupt context, in the idle task or in `init` still panics. A task killed while holding a lock leaves the lock held, and the next task to take it hangs. The slab canary checks run before SLUB takes any lock, so they are safe. For a new check, read the code path to see what is held at the `BUG()`.
 - **Don't `rmmod` a module after an oops in one of its procfs handlers.** The dead task never released the proc entry, so `proc_remove()` waits forever. Run the remaining tests against the loaded module, then reboot.
 - **Never leave `panic_on_oops` at 0.** The script restores it immediately after each test. A reboot also brings back the boot-time value of 1.
@@ -455,6 +454,22 @@ With `init_on_free` (hardening 2), every page is zeroed when it is freed. Now ev
 - **Cost:** the check reads every allocated page. In isolation (`bench`, 100,000 alloc+free pairs, pinned to cpu7) an order-0 pair goes from 133 to 395 ns and an order-3 pair from 543 to 2615 ns, so about 262 ns per page verified while the page is still in cache. In real work it's much less. `freebench.sh` (two runs: 3000 fork+exec, a 512 MiB `dd`, a Settings cold start) allocated 3.24 million pages in 64 s (`/proc/vmstat pgalloc_*`, which counts pages). At 262 ns each that's 0.85 s, **about 1.5%** of the work; up to about 2.5% if the pages being checked have gone cold in DRAM. There's no runtime switch for a same-kernel A/B: turning `init_on_free` off also turns allocation-time zeroing back on.
 - **Boot test: build 44** (`1796221647`, release) in slot B, adb back 41 s after the OTA reboot, kernel log clean. `kcheck.sh check` against build 33: the same 321 modules and services; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
 - Fork `android12-5.10` at `5284d5568985`; prebuilt fork commit `888f452`.
+
+### Hardening 15 (2026-12-02): corruption reports stop the kernel: wrong-cache frees and KFENCE
+
+`BUG_ON_DATA_CORRUPTION` (already on here) turns detected list and data corruption into `BUG()` instead of a warning. Two more detectors now follow it. Freeing a slab object to a cache it doesn't belong to (`kmem_cache_free(A, object from B)`, a sign of type confusion or a forged pointer) used to `WARN` and quietly free the object to its real cache. Now it is a `BUG()`. A KFENCE report (out-of-bounds access, use-after-free or corrupted canary on a sampled allocation) used to be logged while the kernel carried on; now the report is followed by `BUG()`. Here `BUG()` means a panic (`panic_on_oops=1`). GrapheneOS `2257d8256c` (anupritaisno1) and `64fb6ce4b8` (Daniel Micay).
+
+- Fork commits on `5284d5568985`, branch `data-corruption`: `7680a71d8ec5` (applied unchanged) and `376f0e432d42` (5.10 open-codes the `panic_on_warn` check that 6.1 calls `check_panic_on_warn()`; the `BUG_ON` goes in front of it).
+- **ABI:** none. Every module is byte-identical; only `Image.gz` and the ramdisk changed.
+- **Risk:** any KFENCE report, including one from a vendor driver, now takes the phone down instead of being logged. No KFENCE report has appeared in any `kcheck` kernel log from build 29 to 45.
+- **Proof** (`lineage-build/port/datacheck.sh <ko> wrongcache kfence`, root; module source in `port/datacheck/`; one `.ko` serves both builds). `wrongcache` frees an object of `datacheck_b` to `datacheck_a`. `kfence` allocates `kmalloc(32)` until KFENCE samples one (406 and 700 tries), writes one byte into its canary area (beside the object, in the same page), then frees it.
+  - Build 44 (control): `cache_from_obj: Wrong slab cache. datacheck_a but object is from datacheck_b`, a `WARNING` at `mm/slab.h:512`, and the free went ahead; `BUG: KFENCE: memory corruption in dc_write`, and the shell carried on. Both shells exited 0.
+  - Build 45: `kernel BUG at mm/slab.h:511` in `kmem_cache_free`, and `kernel BUG at mm/kfence/report.c:263` in `kfence_report_error` ← `kfence_guarded_free`, right after the KFENCE report. Both shells died (exit 139).
+  - The KFENCE `BUG()` is not lock-free: 5.10's `kfence_guarded_free()` checks the canaries while holding the object's raw `meta->lock` with IRQs off, and the oops leaves that lock held (the shell exited with `preempt_count 2`). The phone was rebooted right away.
+  - Output in `port/datacheck-b44.txt`, `datacheck-b45.txt`, `datacheck-b45-dmesg.txt`.
+- **Cost:** none; both paths run only after corruption has been detected.
+- **Boot test: build 45** (`1796226872`, release) in slot A, adb back 52 s after the OTA reboot, kernel log clean. `kcheck.sh check` against build 33: the same 321 modules and services; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
+- Fork `android12-5.10` at `376f0e432d42`; prebuilt fork commit `156cb45`.
 
 ## Each release cycle
 
