@@ -57,7 +57,7 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 - slub random canaries (`fb40683df3`), including canaries on bulk-alloc failure (`e4c76d08d7`): **done (build 41)**, see "Hardening 11" below; costs about 110 MiB of slab here
 - `__ro_after_init` and `__read_only` markings, read-only sysctl constants: **done (build 42)**, see "Hardening 12" below
 - randomized lower bits of `brk` and of the argument block; `brk` gap guarantee: **done (build 43)**, see "Hardening 13" below
-- page-sanitization verification
+- page-sanitization verification: **done (build 44)**, see "Hardening 14" below
 - `kmem_cache_free` with the wrong cache becomes a bug
 - kfence respects `BUG_ON_DATA_CORRUPTION`
 
@@ -209,7 +209,8 @@ Many hardening features detect corruption with `BUG()` or `BUG_ON()`. On this ph
 4. Plain reboot when done, to clear the taint and any state the killed task left behind.
 
 Conditions and pitfalls:
-- **Only where nothing is locked.** An oops in interrupt context, in the idle task or in `init` still panics. A task killed while holding a lock leaves the lock held, and the next task to take it hangs. The slab canary checks run before SLUB takes any lock, so they are safe. For a new check, read the code path to see what is held at the `BUG()`.
+- **Only where nothing is locked, with IRQs on.** A `BUG()` with IRQs off or a spinlock held (hardening 14's page check fires inside the page allocator) still leaves the system running, but dirty: the task exits with a raised `preempt_count` and RCU complains. Start the watcher first, and reboot straight after.
+- **Where it still panics or hangs.** An oops in interrupt context, in the idle task or in `init` still panics. A task killed while holding a lock leaves the lock held, and the next task to take it hangs. The slab canary checks run before SLUB takes any lock, so they are safe. For a new check, read the code path to see what is held at the `BUG()`.
 - **Don't `rmmod` a module after an oops in one of its procfs handlers.** The dead task never released the proc entry, so `proc_remove()` waits forever. Run the remaining tests against the loaded module, then reboot.
 - **Never leave `panic_on_oops` at 0.** The script restores it immediately after each test. A reboot also brings back the boot-time value of 1.
 - **MediaTek's exception handler (aee) did not force a reboot on an oops:** three oopses on build 41, and the phone stayed up.
@@ -438,6 +439,22 @@ Stock 5.10 randomizes where a new process's `brk` heap starts (within 1 GiB, 32 
 - **Cost:** none measurable; a few random bytes per exec.
 - **Boot test: build 43** (`1796215254`, release) in slot A, adb back 61 s after the OTA reboot, no panic record of its own (pstore still held build 42's nine `rocheck` faults). `kcheck.sh check` against build 33: the same 321 modules and services, kernel log clean. functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
 - Fork `android12-5.10` at `d0866934ab12`; prebuilt fork commit `0ed01fd`.
+
+### Hardening 14 (2026-12-02): verify that freed pages stay zero
+
+With `init_on_free` (hardening 2), every page is zeroed when it is freed. Now every page is also checked when it is next allocated: `prep_new_page()` reads each page of the new allocation and calls `BUG()` if any byte is non-zero. A write to a page after it was freed is caught at the next allocation, before the new owner can use stale data or a planted value. That covers kernel code, a driver, a DMA engine or the TEE. It also guarantees that `__GFP_ZERO` allocations really are zero: 5.10 skips zeroing on allocation when `init_on_free` is on and relies on the free-time zeroing alone. GrapheneOS `1c179c83c8` (Daniel Micay), `CONFIG_PAGE_SANITIZE_VERIFY`, default y.
+
+- Fork commit on `d0866934ab12`, branch `page-verify`: `5284d5568985`.
+- **5.10 notes:** `verify_zero_highpage()` goes after `clear_highpage()`, outside the `CONFIG_HIGHMEM` blocks; the option goes at the end of the memory-initialization menu (5.10 has no `ZERO_CALL_USED_REGS`).
+- **Checked before building**, because a page that reaches the free lists without being zeroed would trip the check at its first allocation, probably during boot. 5.10's `post_alloc_hook()` already skips zeroing on allocation when `init_on_free` is on, so the check sees each page exactly as the free path left it. Every route into the free lists goes through `free_pages_prepare()`, which zeroes: boot (`__free_pages_core`), `free_reserved_page()`, CMA (`init_cma_reserved_pageblock`), pcp drains (pages already prepared). Android's page-allocator vendor hooks that could divert pages (`free_unref_page_bypass`, `rmqueue_bulk_bypass`, `pcplist_add_cma_pages_bypass`, ...) are registered nowhere in the tree, and every module we ship is built from it.
+- **ABI:** no import CRC changed (72 modules differ only in build IDs and LTO hashes).
+- **Proof** (`lineage-build/port/pagecheck.sh <ko> [uaf] [bench:N]`, root; module source in `port/pagecheck/`). `uaf` keeps IRQs off on one CPU while it allocates an order-0 page, frees it, writes `0x5a` at offset 100 (a write after free) and allocates again. The per-CPU free list is LIFO, so the same page comes back.
+  - Build 43 (control), 3 runs: the same page came back each time with `0x5a` still in it, a dirty page handed out despite `init_on_free`.
+  - Build 44: `kernel BUG at include/linux/highmem.h:321` (`verify_zero_highpage`) in `prep_new_page` ← `get_page_from_freelist` ← `test_uaf`. The BUG fires with IRQs off and the pcp lock held, so this oops is less clean than those in hardenings 11 and 12: the dying shell exited with `preempt_count 2`, and CPU 6 then logged an RCU warning (`rcu_eqs_enter`) in idle. The phone stayed up and was rebooted right away. Output in `port/pagecheck-b43.txt`, `pagecheck-b44.txt`, `pagecheck-b44-uaf-dmesg.txt`.
+  - No false positives: a clean boot, `kcheck`, and a DMA stress with the camera previewing (an active camera client) for 20 s, a 15 s `screenrecord` (GPU and video encoder, 16 MB written) and a 50 MB Wi-Fi download produced no BUG.
+- **Cost:** the check reads every allocated page. In isolation (`bench`, 100,000 alloc+free pairs, pinned to cpu7) an order-0 pair goes from 133 to 395 ns and an order-3 pair from 543 to 2615 ns, so about 262 ns per page verified while the page is still in cache. In real work it's much less. `freebench.sh` (two runs: 3000 fork+exec, a 512 MiB `dd`, a Settings cold start) allocated 3.24 million pages in 64 s (`/proc/vmstat pgalloc_*`, which counts pages). At 262 ns each that's 0.85 s, **about 1.5%** of the work; up to about 2.5% if the pages being checked have gone cold in DRAM. There's no runtime switch for a same-kernel A/B: turning `init_on_free` off also turns allocation-time zeroing back on.
+- **Boot test: build 44** (`1796221647`, release) in slot B, adb back 41 s after the OTA reboot, kernel log clean. `kcheck.sh check` against build 33: the same 321 modules and services; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
+- Fork `android12-5.10` at `5284d5568985`; prebuilt fork commit `888f452`.
 
 ## Each release cycle
 
