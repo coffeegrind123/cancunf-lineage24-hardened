@@ -56,7 +56,7 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 **B. Self-contained code hardening.** Backport each one and test it.
 - slub random canaries (`fb40683df3`), including canaries on bulk-alloc failure (`e4c76d08d7`): **done (build 41)**, see "Hardening 11" below; costs about 110 MiB of slab here
 - `__ro_after_init` and `__read_only` markings, read-only sysctl constants: **done (build 42)**, see "Hardening 12" below
-- randomized lower bits of `brk` and of the argument block; `brk` gap guarantee
+- randomized lower bits of `brk` and of the argument block; `brk` gap guarantee: **done (build 43)**, see "Hardening 13" below
 - page-sanitization verification
 - `kmem_cache_free` with the wrong cache becomes a bug
 - kfence respects `BUG_ON_DATA_CORRUPTION`
@@ -421,6 +421,23 @@ Variables that are set during boot and never written again move into `.data..ro_
 - **Cost:** none measurable. The variables only change section; `softirq_vec` now starts on its own page (`__aligned(PAGE_SIZE)` in place of cache-line alignment).
 - **Boot test: build 42** (`1796205546`, release) in slot B, adb back 53 s after the OTA reboot, plain reboot 41 s, no panic record of its own. pstore held build 41's nine oopses from the test run, which shows that pstore keeps oopses as well as panics. `kcheck.sh check` against build 33: the same 321 modules and services; kernel log clean; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; empty crash buffer. Its kernel-log pattern used to match the `BUG:` in Trustonic's `DEBUG:` lines (logged at each PIN unlock); it now looks for `[^E]BUG:` and `kernel BUG at`.
 - Fork `android12-5.10` at `02176a7187f7`; prebuilt fork commit `806ff52`.
+
+### Hardening 13 (2026-12-02): randomized low bits of the heap start and the argument block
+
+Stock 5.10 randomizes where a new process's `brk` heap starts (within 1 GiB, 32 MiB for 32-bit processes), but only in whole pages, so the low 12 bits are always 0. It also places the argument and environment strings at a fixed offset within the top stack page. A leaked or guessed page address then gives the exact address of the heap start and of `argv`/`envp`. Now both also get random low bits: `arch_randomize_brk()` returns `brk + random % range + PAGE_SIZE`, which is unaligned and at least one page past the end of `.bss` (stock can put the heap directly after `.bss`), and exec XORs random low bits into the top of the argument block. The `brk` syscall treats an unaligned heap start as an empty heap, so the first page is mapped only when the heap is first grown (no early heap mapping for programs that never use `brk`). Bionic's allocators use `mmap`, so on Android this mostly hardens static binaries and programs that call `sbrk`. GrapheneOS `c39992b0bc`, `46a242c157`, `d1e21c52b5` and `3b6967ca42` (Daniel Micay, after PaX's RANDUSTACK; the argument-block change respects `ADDR_NO_RANDOMIZE`, from Levente Polyak).
+
+- Fork commits on `02176a7187f7`, branch `brk-rnd`: `fdb528497cff`, `43c6eeb780b5`, `d91354a283a0` (all three applied unchanged) and `d0866934ab12` (exec: the include goes after `linux/io_uring.h`).
+- **5.10 notes:** arm64 uses the generic `arch_randomize_brk()` in `mm/util.c` (`ARCH_WANT_DEFAULT_TOPDOWN_MMAP_LAYOUT`). `COMPAT_BRK` is off, so `min_brk` is `start_brk`, which is what the unaligned-heap handling in `brk()` expects.
+- **ABI:** none. Every module is byte-identical; only `Image.gz` and the `vendor_boot` ramdisk changed.
+- **Proof** (`lineage-build/port/brkcheck.sh [N]`, adb shell user, no root; source in `port/brkcheck/`, a static no-libc binary built for arm64 and for 32-bit ARM with the kernel's clang). Each exec prints its start `brk`, the end of its `.bss`, its stack pointer and the address of `argv[0]`. Over 200 execs per binary:
+  - Build 42 (control): 1 distinct page offset of the start `brk` (always 0) and 1 of `argv[0]` (always `0x894`), for both 64- and 32-bit. In one 32-bit exec out of 200, the heap started directly after `.bss` (gap 0).
+  - Build 43: 64-bit, 194 distinct `brk` page offsets and 195 of `argv[0]`; 32-bit, 198 and 193. Smallest gap after `.bss`: `0x1bf5` (32-bit) and `0x1a15df` (64-bit), never under one page.
+  - The binary's `t` mode grows the heap by 1 byte, then over three pages, shrinks it back to the start and grows it again, writing into each new range. It passed on both builds and both ABIs; on build 43 that includes an unaligned start (`0x1b5a2eed`, `0x18a4467`).
+  - The stack pointer's page offset already varied on both builds (135 to 147 distinct): arm64's `arch_align_stack()` randomizes it within the page.
+  - Output in `port/brkcheck-b42.txt`, `brkcheck-b43.txt`.
+- **Cost:** none measurable; a few random bytes per exec.
+- **Boot test: build 43** (`1796215254`, release) in slot A, adb back 61 s after the OTA reboot, no panic record of its own (pstore still held build 42's nine `rocheck` faults). `kcheck.sh check` against build 33: the same 321 modules and services, kernel log clean. functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
+- Fork `android12-5.10` at `d0866934ab12`; prebuilt fork commit `0ed01fd`.
 
 ## Each release cycle
 
