@@ -60,6 +60,7 @@ docker run --rm --name lineage-build \
         set -eo pipefail
         log=/lin/logs/build-$(date -u +%Y%m%dT%H%M%SZ).log
         exec > >(tee "$log") 2>&1
+        teepid=$!
         ccache -M 50G >/dev/null
         cd /lin/src
         export WITH_DEXPREOPT=false
@@ -128,19 +129,32 @@ docker run --rm --name lineage-build \
         # With forced module signing the kernel refuses an unsigned module.
         # Build 46 shipped vendor_dlkm modules that the copy step had
         # stripped of their signatures, and stalled at the boot logo.
-        dlkm="$ANDROID_PRODUCT_OUT/vendor_dlkm/lib/modules"
-        if [ "$rc" = 0 ] && [ -d "$dlkm" ]; then
-            marker="~Module signature appended~"
-            pre=$(ls device/motorola/cancunf-kernel/modules/vendor_dlkm/*.ko | head -1)
-            if [ "$(tail -c 28 "$pre" | tr -d "\0\n")" = "$marker" ]; then
-                n=0; u=0
-                for m in "$dlkm"/*.ko; do
-                    n=$((n + 1))
-                    [ "$(tail -c 28 "$m" | tr -d "\0\n")" = "$marker" ] || { u=$((u + 1)); echo "UNSIGNED MODULE: $m"; }
-                done
-                echo "vendor_dlkm modules: $n, unsigned: $u"
-                [ "$u" = 0 ] || rc=1
-            fi
+        # It says why when it cannot check, and a successful build without
+        # the module directory fails: a guard that skips silently proves
+        # nothing.
+        dlkm="${ANDROID_PRODUCT_OUT:-/lin/src/out/target/product/cancunf}/vendor_dlkm/lib/modules"
+        marker="~Module signature appended~"
+        pre=$(ls device/motorola/cancunf-kernel/modules/vendor_dlkm/*.ko 2>/dev/null | head -1)
+        if [ "$rc" != 0 ]; then
+            echo "module signature check skipped: build failed"
+        elif [ ! -d "$dlkm" ]; then
+            echo "MODULE SIGNATURE CHECK FAILED: no $dlkm"
+            rc=1
+        elif [ -z "$pre" ] || [ "$(tail -c 28 "$pre" | tr -d "\0\n")" != "$marker" ]; then
+            echo "module signature check skipped: prebuilt modules are not signed (${pre:-none found})"
+        else
+            n=0; u=0
+            for m in "$dlkm"/*.ko; do
+                n=$((n + 1))
+                [ "$(tail -c 28 "$m" | tr -d "\0\n")" = "$marker" ] || { u=$((u + 1)); echo "UNSIGNED MODULE: $m"; }
+            done
+            echo "vendor_dlkm modules: $n, unsigned: $u"
+            [ "$u" = 0 ] || rc=1
         fi
+        echo "BUILD EXIT $rc"
+        # Output goes through a tee process substitution; let it flush the
+        # last lines before the container exits, or they are lost.
+        exec >&- 2>&-
+        wait "$teepid" 2>/dev/null
         exit $rc
     '
