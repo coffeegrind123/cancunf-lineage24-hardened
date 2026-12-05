@@ -1,0 +1,30 @@
+From 96505c331aa7d15ea8ad78afd661b5255cbeeeef Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sat, 5 Dec 2026 14:30:08 +0000
+Subject: [PATCH 24/24] cancunf: Keep the signatures on vendor_dlkm modules
+
+The kernel now enforces module signatures. Each signature is appended
+to the .ko after its ELF data, and the default copy into vendor_dlkm
+runs llvm-strip, which drops it: build 46 shipped 173 unsigned modules,
+the kernel refused all of them and the phone stalled at the boot logo.
+The prebuilt modules are stripped of debug info before they are signed,
+so not stripping them again costs nothing.
+---
+ BoardConfig.mk | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/BoardConfig.mk b/BoardConfig.mk
+index 1ea1376..80cfdc9 100644
+--- a/BoardConfig.mk
++++ b/BoardConfig.mk
+@@ -87,6 +87,10 @@ BOARD_VENDOR_RAMDISK_RECOVERY_KERNEL_MODULES_LOAD := $(strip $(shell cat $(DEVIC
+ BOARD_VENDOR_KERNEL_MODULES_LOAD := $(strip $(shell cat $(DEVICE_PATH)/modules/modules.load.vendor_dlkm))
+ 
+ BOARD_VENDOR_KERNEL_MODULES := $(wildcard $(KERNEL_PATH)/modules/vendor_dlkm/*.ko)
++# The kernel enforces module signatures (forced module signing); the
++# signature is appended to each .ko and llvm-strip would drop it. The
++# prebuilt modules are already stripped of debug info before signing.
++BOARD_DO_NOT_STRIP_VENDOR_MODULES := true
+ 
+ # Partitions
+ AB_OTA_PARTITIONS += \

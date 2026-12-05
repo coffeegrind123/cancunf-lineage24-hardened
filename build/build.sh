@@ -125,5 +125,22 @@ docker run --rm --name lineage-build \
         echo "memory trace: $memlog (last: $(tail -n 1 "$memlog"))"
         echo "cgroup memory.peak=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null) swap.peak=$(cat /sys/fs/cgroup/memory.swap.peak 2>/dev/null)"
         echo "oom events: $(grep -E "^(oom|oom_kill) " /sys/fs/cgroup/memory.events 2>/dev/null | tr "\n" " ")"
+        # With forced module signing the kernel refuses an unsigned module.
+        # Build 46 shipped vendor_dlkm modules that the copy step had
+        # stripped of their signatures, and stalled at the boot logo.
+        dlkm="$ANDROID_PRODUCT_OUT/vendor_dlkm/lib/modules"
+        if [ "$rc" = 0 ] && [ -d "$dlkm" ]; then
+            marker="~Module signature appended~"
+            pre=$(ls device/motorola/cancunf-kernel/modules/vendor_dlkm/*.ko | head -1)
+            if [ "$(tail -c 28 "$pre" | tr -d "\0\n")" = "$marker" ]; then
+                n=0; u=0
+                for m in "$dlkm"/*.ko; do
+                    n=$((n + 1))
+                    [ "$(tail -c 28 "$m" | tr -d "\0\n")" = "$marker" ] || { u=$((u + 1)); echo "UNSIGNED MODULE: $m"; }
+                done
+                echo "vendor_dlkm modules: $n, unsigned: $u"
+                [ "$u" = 0 ] || rc=1
+            fi
+        fi
         exit $rc
     '

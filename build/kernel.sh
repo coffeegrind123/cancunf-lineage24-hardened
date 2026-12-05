@@ -9,7 +9,8 @@
 # Source:  /lin/kernel/src  (coffeegrind123/kernel_motorola_cancunf, android12-5.10)
 # Clang:   /lin/kernel/clang (LineageOS clang-r416183b, the one kramel.sh pins)
 # Output:  /lin/kernel/out, with dist/ holding Image.gz, mt6855.dtb, dtbo.img
-#          and every module stripped of debug info, as kramel.sh does.
+#          and every module stripped of debug info, as kramel.sh does, then
+#          signed (forced module signing, docs/08-kernel.md "Hardening 16").
 #
 # The make arguments follow kramel.sh: O=, LLVM=<clang>/bin/; the tree sets
 # ARCH itself. Build identity is generic (no personal user or host name).
@@ -36,6 +37,11 @@
 #               from the shipped kernel in 314 options and has none of those.
 #   MEM / SWAP / CPUS / JOBS   container caps (defaults 8g / 12g / 6 / 6)
 #   MFLAGS      extra make flags, e.g. -k to list every compile error in one run
+#   SIG_KEY     module signing key and certificate, one PEM (default
+#               /lin/keys/kernel-modules.pem). The certificate is built into
+#               vmlinux and the kernel loads only modules signed with this
+#               key. The build stops if it is missing rather than let the
+#               kernel generate a random one in /lin/kernel/out.
 set -euo pipefail
 
 VOL=${VOL:-lineage-build}
@@ -52,6 +58,7 @@ DEFCONFIG=${DEFCONFIG:-dragonheart-frozen_defconfig}
 # vendor_boot ramdisk, first-stage init dies and the kernel panics
 # ("Attempted to kill init", 2026-11-29, pstore dmesg-ramoops).
 CONFIG_OFF=${CONFIG_OFF:-MTK_IRQ_DBG MTK_IRQ_DBG_LEGACY MTK_BLOCK_IO_TRACER}
+SIG_KEY=${SIG_KEY:-/lin/keys/kernel-modules.pem}
 MODE=${1:-build}
 here=$(dirname "$0")
 
@@ -63,7 +70,7 @@ if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
 fi
 
 docker run --rm --name lineage-kernel --memory="$MEM" --memory-swap="$SWAP" --cpus="$CPUS" \
-    --cpu-shares=256 -e MODE="$MODE" -e JOBS="$JOBS" -e DEFCONFIG="$DEFCONFIG" -e CONFIG_OFF="$CONFIG_OFF" -e MFLAGS="${MFLAGS:-}" -v "$VOL":/lin "$IMAGE" bash -c '
+    --cpu-shares=256 -e MODE="$MODE" -e JOBS="$JOBS" -e DEFCONFIG="$DEFCONFIG" -e CONFIG_OFF="$CONFIG_OFF" -e SIG_KEY="$SIG_KEY" -e MFLAGS="${MFLAGS:-}" -v "$VOL":/lin "$IMAGE" bash -c '
     set -euo pipefail
     K=/lin/kernel
     SRC=$K/src
@@ -82,25 +89,47 @@ docker run --rm --name lineage-kernel --memory="$MEM" --memory-swap="$SWAP" --cp
         echo "defconfig: $DEFCONFIG"
         nice -n 19 make "${MAKE[@]}" "$DEFCONFIG"
         for o in $CONFIG_OFF; do scripts/config --file "$OUT/.config" -d "$o"; done
+        if grep -q "^CONFIG_MODULE_SIG=y" "$OUT/.config"; then
+            [ -r "$SIG_KEY" ] || { echo "module signing is on but $SIG_KEY is missing" >&2; exit 1; }
+            scripts/config --file "$OUT/.config" --set-str MODULE_SIG_KEY "$SIG_KEY"
+        fi
         nice -n 19 make "${MAKE[@]}" olddefconfig
         for o in $CONFIG_OFF; do
             if grep -q "^CONFIG_$o=" "$OUT/.config"; then echo "CONFIG_$o is still set" >&2; exit 1; fi
         done
         echo "turned off: $CONFIG_OFF"
+        if grep -q "^CONFIG_MODULE_SIG=y" "$OUT/.config"; then
+            grep -qx "CONFIG_MODULE_SIG_KEY=\"$SIG_KEY\"" "$OUT/.config" || { echo "CONFIG_MODULE_SIG_KEY is not $SIG_KEY" >&2; exit 1; }
+            echo "module signing: $(grep -E "^CONFIG_MODULE_SIG_(FORCE|ALL|HASH)=" "$OUT/.config" | tr "\n" " ")key $SIG_KEY"
+        fi
         nice -n 19 make -j"$JOBS" $MFLAGS "${MAKE[@]}"
         nice -n 19 make -j"$JOBS" $MFLAGS "${MAKE[@]}" modules
         rm -rf "$OUT/modules" "$DIST"
-        make "${MAKE[@]}" INSTALL_MOD_PATH="$OUT/modules" modules_install >/dev/null
+        # INSTALL_MOD_STRIP=1 strips debug info (llvm-strip --strip-debug)
+        # before modules_install signs each module; a strip after signing
+        # would drop the appended signature.
+        make "${MAKE[@]}" INSTALL_MOD_PATH="$OUT/modules" INSTALL_MOD_STRIP=1 modules_install >/dev/null
         mkdir -p "$DIST"
         cp -p "$OUT"/arch/arm64/boot/{Image.gz,dtbo.img,dts/mediatek/mt6855.dtb} "$DIST"/
         find "$OUT/modules" -type f -name "*.ko" -exec cp -p {} "$DIST"/ \;
-        for m in "$DIST"/*.ko; do "$K/clang/bin/llvm-objcopy" --strip-debug "$m"; done
         echo "KERNEL BUILD OK in $(( $(date +%s) - start ))s: $(ls "$DIST"/*.ko | wc -l) modules"
         ls -la "$DIST"/Image.gz "$DIST"/dtbo.img "$DIST"/mt6855.dtb
     fi
 
     # Module set against the prebuilt
     [ -d "$DIST" ] || { echo "no build output in $DIST" >&2; exit 1; }
+    # With forced signing the kernel refuses an unsigned module, and
+    # first-stage init dies on the first one it cannot load.
+    if grep -q "^CONFIG_MODULE_SIG_FORCE=y" "$OUT/.config"; then
+        unsigned=0
+        for m in "$DIST"/*.ko; do
+            if [ "$(tail -c 28 "$m")" != "~Module signature appended~" ]; then
+                echo "UNSIGNED: $(basename "$m")"; unsigned=$((unsigned+1))
+            fi
+        done
+        echo "MODULES UNSIGNED: $unsigned of $(ls "$DIST"/*.ko | wc -l)"
+        [ "$unsigned" = 0 ] || exit 1
+    fi
     t=$(mktemp -d)
     ls "$PRE/modules/vendor_dlkm" | grep "\.ko$" | sort -u > "$t/pre_dlkm"
     # dlkm.cpio is an LZ4 (legacy frame) newc archive; the image has no cpio,
