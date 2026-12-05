@@ -46,7 +46,7 @@ The ROM shipped YAAP's prebuilt `5.10.240-DragonHeart` (built 2026-05-05) until 
 | disable `HIBERNATION`, POSIX mqueue | already off in our config: nothing to do |
 | `DEBUG_CREDENTIALS`, `DEBUG_SG` | **done (build 40)**: two defconfig lines; `DEBUG_CREDENTIALS` changes `struct cred`, see "Hardening 10" below |
 | lockdown LSM, confidentiality mode | present since 5.4. **Needs forced module signing first:** on 5.10, lockdown refuses unsigned modules (`LOCKDOWN_MODULE_SIGNATURE`). Confidentiality mode also blocks all of tracefs (perfetto, `atrace`, tracepoint BPF programs), kprobes, writable debugfs and BPF kernel reads; GrapheneOS's 6.1 has the same checks |
-| forced module signing, sha256 | feasible because we build every module. `build/kernel.sh` strips modules after `modules_install`, which would drop an appended signature: sign after the strip |
+| forced module signing, sha256 | **done (build 47)**, see "Hardening 16" below |
 | max mmap entropy; arm64 stack entropy from mmap entropy | **done (build 38)**: defconfig plus a 3-line `elf.h` change; see "Hardening 9" below |
 | `RANDOMIZE_KSTACK_OFFSET_DEFAULT` | **done (build 30)**: upstream since 5.13, not in `android12-5.10`; backported, see "Hardening 1" below |
 | `ARM64_BTI_KERNEL` | present since 5.8, but the Cortex-A78/A55 cores are ARMv8.2 and lack BTI, so it does nothing here |
@@ -471,6 +471,24 @@ With `init_on_free` (hardening 2), every page is zeroed when it is freed. Now ev
 - **Cost:** none; both paths run only after corruption has been detected.
 - **Boot test: build 45** (`1796226872`, release) in slot A, adb back 52 s after the OTA reboot, kernel log clean. `kcheck.sh check` against build 33: the same 321 modules and services; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
 - Fork `android12-5.10` at `376f0e432d42`; prebuilt fork commit `156cb45`.
+
+### Hardening 16 (2026-12-05): forced module signing
+
+The kernel now loads only modules signed with our key. An unsigned module, one signed with any other key, or a signed module changed after signing is refused with `EKEYREJECTED`, so root alone can no longer load code into the kernel. GrapheneOS `5e5cdfed81` (forced signing) and `f299c06764` (sha256), both Daniel Micay; GrapheneOS's base also had `MODULE_SIG_PROTECT`, a GKI option that 5.10 lacks.
+
+- Fork commit on `376f0e432d42`, branch `module-sig`: `8e3bc1c47449`. It adds `MODULE_SIG`, `MODULE_SIG_FORCE`, `MODULE_SIG_ALL` and `MODULE_SIG_SHA256` to `dragonheart-frozen_defconfig`.
+- **The key** is a persistent RSA-4096 key and certificate in `/lin/keys/kernel-modules.pem`, kept with the release keys and never in a repo. `build/kernel.sh` sets `MODULE_SIG_KEY` to it and stops if it is missing, instead of letting the kernel generate a random one. The certificate is built into vmlinux. Keeping one key means test modules can still be signed for a shipped kernel after `/lin/kernel/out` is rebuilt. Anyone holding the key can load code into the kernel; anyone holding the release keys can already replace the whole system.
+- **Every module must be stripped before it is signed.** The signature is appended after the ELF data, and `llvm-strip`/`llvm-objcopy` drop anything after it. `build/kernel.sh` now strips inside `modules_install` (`INSTALL_MOD_STRIP=1`, which strips and then signs) instead of stripping afterwards, and refuses to package an unsigned module.
+- **Build 46 hung at the boot logo**, because the Android build strips every vendor_dlkm module again as it copies it into the image (`copy-and-strip-kernel-module`). All 173 shipped unsigned. The kernel refused each one, so Wi-Fi, display, audio, the modem and the rest never loaded. Android stalled behind the logo without a panic, so the bootloader never fell back to the other slot. Recovered with fastboot `set_active a`. The vendor_boot modules came through, because they ship as a ready-made cpio. Fix: device patch `0024` sets `BOARD_DO_NOT_STRIP_VENDOR_MODULES := true` (the modules are already stripped of debug info, so the size is unchanged). `build/build.sh` now fails a ROM build in which any vendor_dlkm module is unsigned. Checked against build 46's output: it reports 173 of 173 unsigned and fails.
+- **Before turning it on**, all 321 modules loaded on the phone (build 45) were checked as root against our package: all come from our build (176 in the vendor_boot cpio, 173 in vendor_dlkm), and no `.ko` exists anywhere else on the phone. All 349 packaged signatures verify against the certificate with `openssl cms -verify`.
+- **ABI:** `struct module` gains `sig_ok`, so the `module_layout` CRC changes. A test module built for build 45 or older won't load. From now on, test modules must be signed: `lineage-build/port/modsign.sh <ko>`.
+- **Proof** (`lineage-build/port/sigcheck.sh <dir>`, root; module source `port/sigcheck/`; `port/sigcheck-mk.sh` builds four copies: unsigned, signed with our key, signed with a throwaway key, and signed then changed in one byte).
+  - Build 45 (control): no `sig_enforce` parameter; the unsigned copy loads.
+  - Build 47: `sig_enforce` is `Y`. The unsigned, wrong-key and tampered copies are refused ("Key was rejected by service"). The signed copy loads with `sig_ok=1`. All 321 vendor modules are loaded, none with the unsigned-module taint (E).
+  - Output in `port/sigcheck-b45.txt`, `sigcheck-b47.txt`.
+- **Cost:** none measurable. Build 47's first boot after the OTA reached `boot_completed` in 51 s (first boots usually take 70 to 90 s).
+- **Boot test: build 47** (`1796481062`, release) in slot B. `kcheck.sh check` against build 33: the same 321 modules and services; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
+- Fork `android12-5.10` at `8e3bc1c47449`; prebuilt fork commit `7c4caec`.
 
 ## Each release cycle
 
