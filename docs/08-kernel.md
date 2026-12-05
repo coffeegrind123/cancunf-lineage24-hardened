@@ -189,7 +189,8 @@ Each hardening feature ships in its own build after these checks on the phone (`
 - **Fingerprint enrolment and a biometric unlock:** only the HAL is checked. Last done on build 29.
 - **Bluetooth discovery scan** (owner's decision, 2026-12-01): `kcheck` only checks that the adapter turns on. The scan needs the phone unlocked (the pairing screen stays behind the keyguard otherwise). Last scan on build 37: found a device.
 - **GNSS fix:** only the HAL and `mnld` are checked. Satellites last tracked in GPSTest on build 33.
-- **Repeated reboots** (six on build 31) and a **longer soak.** A soak has never been run; the next session's first look at `dmesg` and `uptime` stands in for it.
+- **Repeated reboots** (six on build 31). Last soak on build 45 (below).
+- **Soak, build 45 (2026-12-02 to 12-03):** about 24.7 h idle off the cable, from 31% battery at 18:51 to a low-battery shutdown at 19:35 the next day (batterystats `SHUTDOWN`; boot reason `shutdown,battery`, logged later by the charger-mode boot). It drained about 1% per hour, roughly 50 mA, so the phone was reaching deep sleep. Dropbox recorded no crash, ANR, tombstone or kernel panic in that window. The power loss cleared pstore, so that boot's kernel log is gone. On the next boot (2026-12-05): no kernel reports, no crashes, GmsCompat running, Slab 456 MB after 3.5 min (build 41 had 389 MB 4 min after boot).
 - **Performance A/B:** only when the feature has a runtime cost (features 2 and 3).
 
 Never tested, because they need something we don't have: calls, SMS and IMS (no SIM), and Wi-Fi throughput (the internet connection caps both the phone and the build host at 2.6 MB/s).
