@@ -322,9 +322,14 @@ PixelOS's Pixel features are a separate layer of Google binaries extracted from 
 - Always-on across a reboot, network changes (Wi-Fi off and on), and per-app VPN.
 - Battery and throughput measured against the WireGuard app's userspace backend, the expected gain.
 
+**Protocol versions: the latest only** (owner, 2026-12-06).
+- AmneziaWG tracks the current protocol. As of 2026-12-06 that is **3.1** in all four upstream projects: kernel module `v3.1.20261113`, `amneziawg-go` `v3.1.20261116`, `amneziawg-tools` `v3.1.20260812`, Android app `v3.1.20260814`.
+- No compatibility with older AmneziaWG protocol versions.
+- Each kernel module update moves the profile fields and the editor to whatever the new version adds.
+- Plain WireGuard is a single protocol; nothing to choose.
+
 **Open questions:**
-- Which AmneziaWG protocol versions to support, so the same parameters work with current Amnezia servers (2.0 and 3.x add parameters).
-- Whether AmneziaWG's newer packet types need anything beyond netlink attributes.
+- Whether AmneziaWG 3.1's packet types need anything beyond netlink attributes.
 - Whether `IpSecService`'s tunnel interface accounting needs a WireGuard counterpart.
 
 ## Location
