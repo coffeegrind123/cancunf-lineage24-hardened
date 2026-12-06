@@ -73,6 +73,56 @@ Because both projects share the same AOSP base, most of these should cherry-pick
 - **GrapheneOS's kernel patches as-is.** They target Pixel 6.1/6.18. Phase 9 backports what applies to our own 5.10 kernel.
 - **Modem, TEE and firmware updates.** Only Motorola can provide those.
 
+## Phase 3: framework hardening, sorted
+
+Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos (the 10 in the table above, plus `system/core`, `system/zygote`, `system/logging`, `system/vold`, `system/netd`, `system/extras`, `system/fs/fs_mgr`, `external/selinux`, `frameworks/av`, the Connectivity, NetworkStack, DnsResolver, Wifi, Bluetooth, adb and Nfc modules, MediaProvider, ContactsProvider, DownloadProvider, `packages/services/Telephony` and DocumentsUI; [`build/graphene-survey.sh`](../build/graphene-survey.sh)). GrapheneOS carries its own commits in 149 projects; the others are its apps, Pixel device and kernel repos, and build tooling.
+
+**Measured, not matched by title.** Our ROM tree is a shallow clone, and upstream fixes reach it in other forms, so each commit was fetched as a patch and checked against our tree by content ([`build/graphene-present.py`](../build/graphene-present.py)): the share of its added lines that are in the target file, and the share of its removed lines still there. Controls: two commits we ported score 100% with nothing left to remove; auto-reboot (not ported) scores 4%. Of 1,075 commits not in our port, **196 are already in our tree**, almost all of them Google's own security fixes, which LineageOS merged with the 2026-11-01 security patch level. Every Google fix that didn't score as present was read by hand against our tree: all are in it except the window manager one in A.
+
+**A. Security fixes missing from our tree.** One build each, or a few per build when they touch the same area.
+- **Window manager PID/UID mixup** (`ef402132a8`): `sanitizePrivateFlags()` checked `INTERNAL_SYSTEM_WINDOW` and `MANAGE_ACTIVITY_TASKS` with the caller's PID in the UID slot. An app whose process gets a PID equal to a privileged UID (1000, or SystemUI's app UID) can give its window `PRIVATE_FLAG_TRUSTED_OVERLAY` and get past the overlay and tapjacking protections. **Build 52.**
+- **VPN lockdown leaks:** DNS leak when the VPN is down (netd `82da9204`), `SO_BINDTODEVICE` for apps under lockdown (`4cf9ccdf76`), `NsdService` connections (`ce1d010c49`), multicast (`67a5069ac0`, netd `dcef5ccb`), the `CLOSE_QUIC_CONNECTION` optimisation that bypasses the VPN (`d9ec5b946f`).
+- **GrapheneOS fixes of upstream bugs:** `RecoverySystem.verifyPackage` (`69964de0a1`), the synthetic password protector ID collision check (`b2ccec0ad4`), a use-after-free in `PipTouchHandler` (`00b2ff99f2`), the password-metrics feature check (`8c796aab7e`), a calling-UID filter meant for instant apps (`22bb7f36b4`), `MATCH_ARCHIVED_PACKAGES` handling (`73614ac321`), the adb epoll fix (`4d73d56b`), strict SQL checks in ContactsProvider for every targetSdk (`c4129a1c`), APN read permission for every targetSdk (`1c8d5dc006`).
+- Found while checking, not fixed anywhere yet: Android 17's `WindowState.setHiddenWhileLockedByAppLock()` has the sub-window bug that `dd49054ebe` fixed in `setHiddenWhileSuspended()` (it checks `mAttrs.type`, not the base type). It is behind the `appLockCore` flag, which is off.
+
+**B. Self-contained hardening, no settings UI.** One feature per build.
+1. **bionic, stack and thread layout:** guard pages between static TLS and the stack (`4aefb578a`), `pthread_internal_t` behind a guard page (`369305a66`), secondary stack randomisation (`ff25c2716`), 8 MiB default thread stacks on 64-bit (`d4cf925cb`), a better `pthread_attr` junk fill (`a613f9531`).
+2. **bionic, libc internals:** `__stack_chk_guard` read-only at runtime (`73467ccbb`), zeroed leading canary byte on 64-bit (`4eab7fcea`), XOR-mangled thread-local destructors (`69a6ac460`), `pthread_atfork` handlers in mmap'd, write-protected memory (`5e9626d25`, `123a997e0`), blocking `getrandom` with no urandom fallback (`c77a9aa83`), a real `explicit_bzero` (`e16c6cef0`).
+3. **bionic, no `brk`/`sbrk`** (`6eba97552`): stubs that fail. Check vendor binaries first.
+4. **Kernel mitigations set at boot** (`system/core` `9c80b632e`, `3e94915ce`, `d77429885`; sepolicy `70e70a99e`): `protected_symlinks`/`hardlinks`, `protected_fifos`/`regular`, tighter mount permissions.
+5. **SELinux:** no `execmem` for the zygote (`f54b2a7ff`), no `system_server_startup` domain (`964dea0a3`).
+6. **Package and install policy:** no instant apps (`95c91062dd`, `fd7b6f613f`, `4da0677884`), no APEX installs on user builds (`08bf41150e`), no adoptable storage (`f2da58ac5d`, vold `f51adc0`), fs-verity and boot-time checks for system package updates (`4c1074e998`, `52a602f010`, `a0f5e8629f`, `b2694253a3`), no pre-approved PackageInstaller sessions (`9533d6788f`), app visibility filtering can't be turned off (`74da4841bc`), the install confirmation can't be dismissed by a tap outside (`53f67148b8`).
+7. **Users and lock screen:** user IDs never recycled (`e26ffb9c81`), no "add users when locked" (`50e29c78c2`), biometric lockouts permanent until the PIN (`d5fa5efe26`, `4d07ea5dbe`), maximum password length 128 (`e0db6b0e3c`), secrets hidden on the lock screen by default (`3dcd551918`, `95bab9ddc6`), garbage collection after locking (`39b7f08b53`).
+8. **Privacy defaults:** `Build.SERIAL` always `UNKNOWN` (`1f613a1092`), no build fingerprint in screenshot EXIF (`fd4e55e418`), no IMSI or phone number to SUPL servers (`bd75ca83e6`), no automatic location grant to browsers (`a29a80b980`, Permission `638eea6b0`), no DHCP hostname by default (Wifi `7ffb1ae38a`), no unprivileged hardware keepalives (`8bb84f6b32`, Connectivity `6ab5be47d4`).
+9. **Dialog and caller checks:** delayed Allow buttons in the USB debugging, runtime permission and device admin dialogs (`f9fc573b18`, Permission `f51d118d6`, Settings `a417bd02356`), custom activity animations restricted for third-party apps (`a5e27aed8f`), camera extensions must be a system app (`966ef49ff8`), telephony ignores non-system service packages (`659dca558c`, `830a7630a5`, `0b6797b4f0`, `e9c6f7e5fc`), `persist.adb.tls_server.enable` not persistent (`9ccf5708b`).
+
+**C. Features with a settings screen.** A commit series each (framework, Settings, sepolicy), one per build.
+- Auto-reboot after a set time locked (`404b6c1cae`, `system/core` `64779a076`, Settings `b6d2fa09d48`, sepolicy `f508ea338`, `8cb8bfaea`).
+- PIN scrambling for the lock screen and the SIM PIN (`957ee14fb2`, `ae1517bff4`, Settings `a45240409bf`, `579ff846998`, `9c006fa892b`).
+- Wi-Fi, Bluetooth and NFC auto-off (`1923dafdd9`, `58580772bb`, Nfc `13451ce30`, `072e904b9`); NFC off and secure NFC on by default (Nfc `44399951a`, `b5a7627ba`).
+- Lock screen camera toggle (`4ce4118bc1`, `a2738a7f8c`); Quick Settings tiles that need an unlock (`ec4e25a587`, `c918191d61`).
+- **Network permission** (`ead3c0cd36`, `83205bcc3a`, `c159462f7b`, libcore `b3fd0834199`, Connectivity `7bcec5f503`, `8a26e9c360`, `80cf200e43`, frameworks/av `95d9e77c3e`, Permission UI). The infrastructure for special runtime permissions is already in our port. Kernel side: phase 9 list C, the "paranoid" socket check.
+- **Sensors permission** (`b1fc9e346d`, `814d776c8b`, frameworks/native `3a6057f01f`, `8dfa123c2a`, `24ef4ca9e7`, `ee5bdc0ea8`, `0aaefdd08d`).
+- **Storage Scopes and Contact Scopes:** the framework infrastructure is in our port; still to do: MediaProvider `72492da1c`, ContactsProvider (`3f50c76d` and fixes), DocumentsUI, Telephony stubs, and the Permission UIs (`a3099f296`, `8362f4dd4`).
+- Secure paste: per-app clipboard access (`96d35a691c` and 10 more, Settings UI).
+- **Per-app exploit protection:** native debugging (`1c765cc996`), dynamic code loading from memory and storage (`873bb19fde`, art `2fd67903f1`, `7fe16a53d2`, libcore `794d320080d`), and the SELinux flags that carry them to the kernel (`1e74002b21`, `system/zygote` `3276f78`, `0567311`, `external/selinux` `2ce3a318`, logd forwarding `e0d5befb`, `7b755a0e`). Kernel side: phase 9 list C, `tsec_flags`.
+- USB-C port security (`eab688d717`, Settings `0908f930d8d`, sepolicy `1d4a0affc`, `d2ee58503`, `system/core` `03542b736`). Kernel side: phase 9 list C, `deny_new_usb`. **First check** whether this phone's MediaTek USB HAL can turn data off; GrapheneOS drives the Pixel HAL.
+- Duress PIN that wipes the phone (`0170b3e9d9`, `fc9b3fafa5`, vold `6195d6d`, `a47ab7c`, `6c67208`, `c11232a`). **First check** whether it works without Weaver on our Trustonic gatekeeper.
+- Fingerprint plus PIN unlock (`fbf98d9cc3`, `f41c1edd6a`, `c7e12ba2c8`, `0f024b8c0c`, Settings).
+- Connectivity checks setting (`b84afb5d5d` and the NetworkStack, DnsResolver and Connectivity commits), time from an HTTPS header in place of NTP (`efeef188c6`, `0a129bd99c`), per-connection MAC randomisation (Wifi `9390a453f1`, Settings `a13da537b4f`), Certificate Transparency list downloads (Connectivity `e77de9b029`).
+
+**D. Larger runtime changes.** Each needs compatibility and cost measurements on this phone.
+- **hardened_malloc:** the `external/hardened_malloc` repo, bionic's integration (Scudo stays for 32-bit, `9704800fc`), the runtime and per-program opt-outs (`e219d5e91`, `45c132b7d`, `f4c2aaec6`, `737a3a455`, `72978e793`, `3840af75d`), the init `disable_hardened_malloc` service option (`923c7d86c`), `max_map_count` (`e015be54b`). MediaTek vendor daemons will need opt-outs: find them from tombstones on a test build. The ArcSoft camera blob already needed device patches for buffer overreads.
+- **Exec spawning:** apps started by exec rather than forked from the zygote, so each gets fresh ASLR and stack canaries (`c74617c8e9`, `63af4a7594`, `9c2f1182e9`, `1b2c8fa18c`, `04f0fb83b4`, `25729de9f4`, `system/zygote` `a741981`, `2773882`, `98a7856`, libcore `4d9d47d06e8`, `5968802e15a`). Costs app start time and memory; measure both.
+
+**E. Skip.**
+- Memory tagging, everything about it: these cores lack MTE.
+- Pixel-only: battery and charging, Comfort View, side fingerprint, Exynos, goodix and Broadcom crash filters, Pixel camera services, EdgeTPU, Google eSIM, the prototype-Pixel warning, modem opt-outs, high EMF mode, Android Auto permissions.
+- GrapheneOS apps, branding and build tooling: Vanadium switch, Camera, Info, App Store, Auditor, SetupWizard2, boot logo, adevtool and factory images, aapt2 additions, tests. Vanadium as the WebView is a separate decision.
+- Launcher3 (we ship LineageOS's launcher), Seedvault, TalkBack defaults, Cloudflare DNS and connectivity-check server defaults (we keep LineageOS's).
+
+**Order:** A first (window manager, VPN leaks, upstream bug fixes), then B in the order listed, then C (auto-reboot, PIN scrambling and the auto-off timers first; the Network and Sensors permissions next; exploit protection, USB-C and duress after their kernel or hardware checks), then D. Each feature: port, build, sign, install, the feature's own proof on the phone, publish.
+
 ## Banking
 
 - Play Integrity spoofing goes **into the framework**, so no root is needed:
@@ -100,7 +150,8 @@ Because both projects share the same AOSP base, most of these should cherry-pick
    - verified 2026-11-21 on build `1794922880`: GmsCore's main process stays unfrozen (a foreground service, adj 250) while cached apps, the Play Store and Maps among them, are frozen; GmsCore holds an established connection to FCM's port 5228; FCM Toolbox shows a token and "Online"; `GmsCompat` logs nothing and the crash buffer is empty.
    - still to verify: FCM delivery of a real message (needs a sender with Firebase credentials), Play Store sign-in and an install, and the Play Integrity verdict (expected to fail until phase 4).
    - location: **done 2026-11-17**. GrapheneOS's network location provider, its settings and the Wi-Fi scan fixes are ported ([06-gmscompat-port.md](06-gmscompat-port.md#location-follow-up-2026-11-16)). Indoors, a network fix arrives about 30 s after boot at ~10 m accuracy (details in "Location" below).
-3. **Hardening**, one feature per build, each verified on the phone.
+3. **Hardening**, one feature per build, each verified on the phone. The sorted list is in [Phase 3: framework hardening, sorted](#phase-3-framework-hardening-sorted).
+   - A1, the window manager PID/UID fix: in progress (build 52).
 4. **Integrity support** in the framework.
 5. **Calls and SMS end to end** once a SIM is available.
 6. **On-device coding agent with system access.** Details in the section below.

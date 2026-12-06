@@ -10,3 +10,4 @@ stock/
 firmware/
 identity/
 SHA256SUMS
+__pycache__/
