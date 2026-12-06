@@ -118,10 +118,13 @@ docker run --rm --name lineage-build \
                   kill -KILL -1
               fi
           done ) &
+        watchdog=$!
 
         rc=0
         nice -n 10 m -j"$JOBS" ${MFLAGS:-} "$TARGET" || rc=$?
-        kill "$sampler" 2>/dev/null || true
+        # Both loops hold the tee pipe open: left running, the wait for tee
+        # below never returns and the container never exits.
+        kill "$sampler" "$watchdog" 2>/dev/null || true
         echo "BUILD rc=$rc elapsed=$(( $(date +%s) - start ))s"
         echo "memory trace: $memlog (last: $(tail -n 1 "$memlog"))"
         echo "cgroup memory.peak=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null) swap.peak=$(cat /sys/fs/cgroup/memory.swap.peak 2>/dev/null)"
