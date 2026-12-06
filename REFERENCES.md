@@ -136,6 +136,9 @@ Every external source used so far, grouped by topic.
 - [kernel.org releases](https://www.kernel.org/category/releases.html): stable series and their end-of-life dates.
 - [GrapheneOS/kernel_common-6.1](https://github.com/GrapheneOS/kernel_common-6.1): GrapheneOS's kernel hardening (93 commits on `android14-6.1-lts`).
 - [AOSP `NetBpfLoad.cpp`](https://android.googlesource.com/platform/packages/modules/Connectivity/+/refs/heads/main/bpf/loader/NetBpfLoad.cpp): the BPF sysctls Android sets at boot (hardening 3).
+- [Kernel module signing facility](https://www.kernel.org/doc/html/v5.10/admin-guide/module-signing.html): `MODULE_SIG_FORCE`, `MODULE_SIG_ALL` and the appended signature that stripping removes (hardening 16).
+- [kernel_lockdown(7)](https://man7.org/linux/man-pages/man7/kernel_lockdown.7.html): what integrity and confidentiality mode refuse (hardening 17).
+- [AOSP `system/bpf` loader](https://android.googlesource.com/platform/system/bpf/+/refs/heads/main/loader/Loader.cpp): the platform BPF loader, which fails the boot only for objects with a `critical` section (hardening 17).
 - [LineageOS kernel.mk](https://github.com/LineageOS/android_vendor_lineage/blob/lineage-24.0/build/tasks/kernel.mk): building the kernel in-tree.
 
 ## PixelOS (cancunf builds, spoofing, Pixel layer)
