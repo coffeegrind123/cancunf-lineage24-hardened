@@ -1,0 +1,65 @@
+From 6a962b06aff87c619a9fb2416728b81cb52794cf Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sun, 6 Dec 2026 11:16:24 +0000
+Subject: [PATCH] MediaCodecInfo: log and survive contradictory video limits
+
+On this device system_server intermittently aborts at boot (about one
+boot in 15) in StorageManagerService.isHevcDecoderSupported(): building
+the codec list, VideoCapabilities parsing throws "lower must be less
+than or equal to upper" from the block-count intersect, and the
+exception reaches MediaCodecList native code as a pending exception.
+
+Catch it per codec, log the inputs (MIME type, level-derived limits,
+reported profile levels, the codec info) so the cause can be found,
+and keep only the limits derived from the profile levels.
+
+Change-Id: I10652199709a752df5f88684ab5d88920e331b50
+---
+ media/java/android/media/MediaCodecInfo.java | 31 ++++++++++++++++++--
+ 1 file changed, 29 insertions(+), 2 deletions(-)
+
+diff --git a/media/java/android/media/MediaCodecInfo.java b/media/java/android/media/MediaCodecInfo.java
+index 80edf2ba6a..01bcaab35d 100644
+--- a/media/java/android/media/MediaCodecInfo.java
++++ b/media/java/android/media/MediaCodecInfo.java
+@@ -2963,8 +2963,35 @@ public final class MediaCodecInfo {
+                 mParent = parent;
+                 initWithPlatformLimits();
+                 applyLevelLimits();
+-                parseFromInfo(info);
+-                updateLimits();
++                try {
++                    parseFromInfo(info);
++                    updateLimits();
++                } catch (IllegalArgumentException e) {
++                    // The XML limits contradict the limits derived from the profile levels
++                    // the codec reported. Thrown from here, this reaches MediaCodecList's
++                    // native caller as a pending exception and aborts the process
++                    // (system_server at boot, via StorageManagerService). Log what the
++                    // limits were derived from, then keep only the level-derived limits.
++                    Log.e(TAG, "Ignoring XML video limits for " + parent.getMimeType()
++                            + ": " + e.getMessage()
++                            + "; level-derived block " + mBlockWidth + "x" + mBlockHeight
++                            + " count " + mBlockCountRange
++                            + " rate " + mBlocksPerSecondRange
++                            + " width " + mWidthRange + " height " + mHeightRange
++                            + "; profile levels " + profileLevelsString(parent.getProfileLevels())
++                            + "; info " + info, e);
++                    initWithPlatformLimits();
++                    applyLevelLimits();
++                    updateLimits();
++                }
++            }
++
++            private static String profileLevelsString(CodecProfileLevel[] levels) {
++                StringBuilder sb = new StringBuilder("[");
++                for (CodecProfileLevel pl : levels) {
++                    sb.append(' ').append(pl.profile).append('/').append(pl.level);
++                }
++                return sb.append(" ]").toString();
+             }
+ 
+             public Range<Integer> getBitrateRange() {
+-- 
+2.43.0
+
