@@ -81,7 +81,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 
 **A. Security fixes missing from our tree.** One build each, or a few per build when they touch the same area.
 - **Window manager PID/UID mixup** (`ef402132a8`): **done (build 52)**, see [A1](#a1-2026-12-06-window-manager-piduid-mixup) below.
-- **VPN lockdown leaks:** DNS leak when the VPN is down (netd `82da9204`), `SO_BINDTODEVICE` for apps under lockdown (`4cf9ccdf76`), `NsdService` connections (`ce1d010c49`), multicast (`67a5069ac0`, netd `dcef5ccb`), the `CLOSE_QUIC_CONNECTION` optimisation that bypasses the VPN (`d9ec5b946f`).
+- **VPN lockdown leaks:** DNS leak when the VPN is down (netd `82da9204`), `SO_BINDTODEVICE` for apps under lockdown (`4cf9ccdf76`), `NsdService` connections (`ce1d010c49`), multicast (`67a5069ac0`, netd `dcef5ccb`), the `CLOSE_QUIC_CONNECTION` optimisation that bypasses the VPN (`d9ec5b946f`). **In progress (build 54)**, see [VPN lockdown leaks](#vpn-lockdown-leaks-2026-12-06-build-54) below.
 - **GrapheneOS fixes of upstream bugs:** `RecoverySystem.verifyPackage` (`69964de0a1`), the synthetic password protector ID collision check (`b2ccec0ad4`), a use-after-free in `PipTouchHandler` (`00b2ff99f2`), the password-metrics feature check (`8c796aab7e`), a calling-UID filter meant for instant apps (`22bb7f36b4`), `MATCH_ARCHIVED_PACKAGES` handling (`73614ac321`), the adb epoll fix (`4d73d56b`), strict SQL checks in ContactsProvider for every targetSdk (`c4129a1c`), APN read permission for every targetSdk (`1c8d5dc006`).
 - Found while checking, not fixed anywhere yet: Android 17's `WindowState.setHiddenWhileLockedByAppLock()` has the sub-window bug that `dd49054ebe` fixed in `setHiddenWhileSuspended()` (it checks `mAttrs.type`, not the base type). It is behind the `appLockCore` flag, which is off.
 
@@ -146,6 +146,39 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
   - Build 53: **0 in 75 boots**. At build 52's rate the chance of that is about 0.6%.
 - **Not yet known:** which codec, and with what levels. The log line never showed up in the loop, but that proves nothing: the 256 KiB main buffer wraps before the script reads it, and `persist.logd.size.main` isn't honoured. Persistent logging (`logpersist.start --buffer=main`) is now on, so the next time it fires in normal use the line is in `/data/misc/logd/` (root): `grep "Ignoring XML video limits" /data/misc/logd/logcat*`.
 
+### VPN lockdown leaks (2026-12-06, build 54)
+
+**Status: ported and building; the fixed-build proof is not run yet.**
+
+- **Patches:**
+
+  | Tree | Patches | GrapheneOS commits |
+  |---|---|---|
+  | frameworks/base | 0082 | `e6d93e0397` (`ConnectivityUtil`, a module-lib API the Connectivity module calls) |
+  | `system/netd` (new to `apply-patches.sh`) | 0001, 0002 | `dcef5ccb`, `d57ea8dc`: the multicast firewall (`mfw_*` iptables chains on `tun+`) |
+  | `system/netd` | 0003 | `82da9204`: DNS marks under lockdown with the VPN down. Only the first hunk; the second is in LineageOS as `fb7e470` |
+  | Connectivity | 0005 | `80cf200e43`: the stub NSD connector |
+  | Connectivity | 0006 | `67a5069ac0`: multicast drop and refused group joins under lockdown |
+  | Connectivity | 0007 | `4cf9ccdf76`: `SO_BINDTODEVICE` refused for regular apps under lockdown |
+  | Connectivity | 0008 | `d9ec5b946f`: QUIC close off, adapted. LineageOS `7c04d86653` only defaults it off; this hard-codes it |
+  | Connectivity | 0009 | `ce1d010c49`: NSD refused under lockdown, adapted: we lack GrapheneOS's network-permission constructor branch |
+
+  All three repos replay cleanly from the manifest base.
+- **Checked for this kernel:** the new BPF code calls `bpf_get_current_uid_gid` from the cgroup setsockopt program, which 5.10 allows there (`cgroup_base_func_proto`) and lockdown does not restrict. Our tree defines the setsockopt program for 5.10. The rest is `skb_load_bytes` and map lookups.
+- **Proof:** `lineage-build/port/vpncheck.sh` with two test apps (`port/vpncheck/`).
+  - `vpntest` is a black-hole `VpnService` made the always-on VPN with lockdown, through secure settings and a reboot (there is no shell command for it).
+  - `vpnprobe` is a regular app. With the VPN up and with it down, it tries: `getaddrinfo` of a never-cached name, multicast joins of unused groups, a DNS query over a socket with `SO_BINDTODEVICE wlan0` to the Wi-Fi network's DNS server, the same query without it, and NSD discovery.
+  - `tcpdump` on `wlan0` records what left the phone.
+- **Build 53, unfixed control** (`vpncheck-b53-{up,down}.txt`). Three leaks onto Wi-Fi, with the VPN up and with it down:
+
+  | Probe | Result on build 53 |
+  |---|---|
+  | `SO_BINDTODEVICE` | Allowed. The query went to the router's DNS server on `wlan0`, and the answer came back on the wire. |
+  | Multicast join | Allowed. IGMPv3 and MLDv2 reports were sent. |
+  | NSD discovery | Started. mDNS queries were sent. |
+  | Plain UDP (control) | Blocked: no reply with the VPN up, `EACCES` with it down. |
+  | `getaddrinfo` | Failed, and no query left the phone. Android 17's resolver already blocks this path, so `82da9204` is defence in depth here. |
+
 ## Banking
 
 - Play Integrity spoofing goes **into the framework**, so no root is needed:
@@ -175,6 +208,8 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
    - location: **done 2026-11-17**. GrapheneOS's network location provider, its settings and the Wi-Fi scan fixes are ported ([06-gmscompat-port.md](06-gmscompat-port.md#location-follow-up-2026-11-16)). Indoors, a network fix arrives about 30 s after boot at ~10 m accuracy (details in "Location" below).
 3. **Hardening**, one feature per build, each verified on the phone. The sorted list is in [Phase 3: framework hardening, sorted](#phase-3-framework-hardening-sorted).
    - A1, the window manager PID/UID fix: **done (build 52)**.
+   - Boot-time codec abort in `system_server`: **fixed (build 53)**.
+   - The VPN lockdown leaks: in progress (build 54).
 4. **Integrity support** in the framework.
 5. **Calls and SMS end to end** once a SIM is available.
 6. **On-device coding agent with system access.** Details in the section below.
