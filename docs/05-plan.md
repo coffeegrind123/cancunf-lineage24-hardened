@@ -237,6 +237,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
    - hardening 17: **done 2026-12-06.** The lockdown LSM in confidentiality mode ships in build `1796509145`. On the phone, BPF programs that read kernel memory or write user memory are refused, kprobes and writable debugfs files are refused, and tracefs is empty. It starts at `security_init()` rather than with GrapheneOS's `_EARLY`: with `_EARLY` (build `1796492025`, never published) the kernel refused the bootloader's ramoops address and hung at boot.
    - lists A (config) and B (code) are done. Left: list C, which needs GrapheneOS userspace and pairs with phase 3, and a Google merge each release cycle.
 10. **Pixel look and feel**: Pixel fonts, sounds, clocks, ThemePicker and optionally Pixel Launcher, from PixelOS's Pixel vendor repos. Details in the section below.
+11. **Built-in WireGuard and AmneziaWG VPN profiles**: kernel tunnels driven by the OS, no app and no root. See [Phase 11](#phase-11-built-in-wireguard-and-amneziawg-vpn) below.
 
 ## Phase 6: pi with free access to the system
 
@@ -281,6 +282,50 @@ PixelOS's Pixel features are a separate layer of Google binaries extracted from 
 
 - These are Google's proprietary files. They are pulled into the tree at build time through the local manifest (with `android_vendor_pixel_extract-utils`), and never committed to this repo.
 - Pixel-hardware features (Call Screen, Now Playing, Tensor camera processing) don't work on any non-Pixel phone.
+
+## Phase 11: built-in WireGuard and AmneziaWG VPN
+
+**Goal:** WireGuard and AmneziaWG as VPN types in Settings → VPN, next to IKEv2, run by the OS on kernel interfaces. No VPN app and no root. Always-on, lockdown and per-app VPN work as they do for IKEv2.
+
+**Why it is new work** (checked 2026-12-06):
+- AOSP has no WireGuard VPN type. Our Android 17 `VpnProfile` stops at type 9 (PPTP, L2TP/IPsec, IPsec XAuth/hybrid, IKEv2), and nothing in the framework's networking code or Settings' VPN screens mentions WireGuard.
+- GrapheneOS doesn't plan it: [os-issue-tracker#2740](https://github.com/GrapheneOS/os-issue-tracker/issues/2740), open since 2023, says "we expect Android to implement it".
+- No other ROM found has it.
+- Today every WireGuard or AmneziaWG VPN on Android runs in an app. The apps' kernel backends (`WgQuickBackend`, `AwgQuickBackend`) need `su`. Without root they use the userspace Go implementation behind `VpnService`, so the kernel WireGuard we ship (`CONFIG_WIREGUARD=y`) goes unused.
+
+**AmneziaWG** is WireGuard with traffic obfuscation (junk packets, padded handshakes, custom header values, protocol-mimicking packets in newer versions). The [kernel module](https://github.com/amnezia-vpn/amneziawg-linux-kernel-module) (GPLv2) is maintained, with "AWG 3.1" features as of 2026-11.
+- On 5.10 it uses the kernel's crypto library, and our kernel already builds in everything it needs: curve25519, chacha20poly1305, blake2s, UDP tunnels and `dst_cache`.
+- It has its own Kconfig (`CONFIG_AMNEZIAWG`).
+- **It must be a loadable module.** It keeps upstream WireGuard's internal symbol names (`wg_noise_init` and so on), so built in next to `CONFIG_WIREGUARD=y` it would not link.
+
+**Design, layer by layer:**
+1. **Kernel:**
+   - AmneziaWG added to our kernel fork as `drivers/net/amneziawg` and built as a module. The kernel build signs it with our module key, which forced signing requires.
+   - Loaded at boot from the vendor_dlkm module list: Android has no `modprobe` helper for on-demand loading.
+   - WireGuard is already built in.
+2. **netd:** new `INetd` methods to create, configure and delete WireGuard and AmneziaWG interfaces over generic netlink (family `wireguard` or `amneziawg`, the same message layout plus AmneziaWG's extra attributes). netd already creates interfaces for other VPN types. Two details:
+   - The tunnel's own UDP socket gets the underlying network's fwmark, with "protected from VPN" set, so that under lockdown the encrypted packets leave on the physical network and nothing else does. WireGuard has a per-interface `fwmark` setting for this.
+   - Endpoint roaming follows the underlying network.
+3. **SELinux:** netd's generic-netlink access to the two families; nothing for apps.
+4. **Framework:**
+   - New `VpnProfile` types (WireGuard, AmneziaWG), with private keys in the keystore as IKEv2 keys are.
+   - In `Vpn.java`, a runner modelled on `IkeV2VpnRunner`: track the underlying network, set up the interface through netd, register the `NetworkAgent` (`agentConnect`), and rebuild on network change.
+   - Status: handshake age and transfer counts.
+5. **Settings:** the profile editor (keys, addresses, DNS, peers, allowed IPs, endpoint, keepalive, MTU, plus AmneziaWG's parameters), and import of a `wg-quick`/`awg-quick` config file or QR code.
+
+**Order:** WireGuard end to end first. AmneziaWG then reuses everything: the module, a second netlink family, its parameters in the profile and the editor.
+
+**Proof:**
+- A test server on the LAN (WireGuard and AmneziaWG) from the build host.
+- A handshake and traffic through the tunnel.
+- The lockdown leak suite (`vpncheck.sh`) run against the built-in VPN: nothing outside the tunnel but its own UDP.
+- Always-on across a reboot, network changes (Wi-Fi off and on), and per-app VPN.
+- Battery and throughput measured against the WireGuard app's userspace backend, the expected gain.
+
+**Open questions:**
+- Which AmneziaWG protocol versions to support, so the same parameters work with current Amnezia servers (2.0 and 3.x add parameters).
+- Whether AmneziaWG's newer packet types need anything beyond netlink attributes.
+- Whether `IpSecService`'s tunnel interface accounting needs a WireGuard counterpart.
 
 ## Location
 
