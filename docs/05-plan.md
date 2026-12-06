@@ -81,7 +81,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 
 **A. Security fixes missing from our tree.** One build each, or a few per build when they touch the same area.
 - **Window manager PID/UID mixup** (`ef402132a8`): **done (build 52)**, see [A1](#a1-2026-12-06-window-manager-piduid-mixup) below.
-- **VPN lockdown leaks:** DNS leak when the VPN is down (netd `82da9204`), `SO_BINDTODEVICE` for apps under lockdown (`4cf9ccdf76`), `NsdService` connections (`ce1d010c49`), multicast (`67a5069ac0`, netd `dcef5ccb`), the `CLOSE_QUIC_CONNECTION` optimisation that bypasses the VPN (`d9ec5b946f`). **In progress (build 54)**, see [VPN lockdown leaks](#vpn-lockdown-leaks-2026-12-06-build-54) below.
+- **VPN lockdown leaks:** DNS leak when the VPN is down (netd `82da9204`), `SO_BINDTODEVICE` for apps under lockdown (`4cf9ccdf76`), `NsdService` connections (`ce1d010c49`), multicast (`67a5069ac0`, netd `dcef5ccb`), the `CLOSE_QUIC_CONNECTION` optimisation that bypasses the VPN (`d9ec5b946f`). **Done (build 54)**, see [VPN lockdown leaks](#vpn-lockdown-leaks-2026-12-06-build-54) below.
 - **GrapheneOS fixes of upstream bugs:** `RecoverySystem.verifyPackage` (`69964de0a1`), the synthetic password protector ID collision check (`b2ccec0ad4`), a use-after-free in `PipTouchHandler` (`00b2ff99f2`), the password-metrics feature check (`8c796aab7e`), a calling-UID filter meant for instant apps (`22bb7f36b4`), `MATCH_ARCHIVED_PACKAGES` handling (`73614ac321`), the adb epoll fix (`4d73d56b`), strict SQL checks in ContactsProvider for every targetSdk (`c4129a1c`), APN read permission for every targetSdk (`1c8d5dc006`).
 - Found while checking, not fixed anywhere yet: Android 17's `WindowState.setHiddenWhileLockedByAppLock()` has the sub-window bug that `dd49054ebe` fixed in `setHiddenWhileSuspended()` (it checks `mAttrs.type`, not the base type). It is behind the `appLockCore` flag, which is off.
 
@@ -148,7 +148,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 
 ### VPN lockdown leaks (2026-12-06, build 54)
 
-**Status: ported and building; the fixed-build proof is not run yet.**
+**Status: done (build 54, `1796574365`).**
 
 - **Patches:**
 
@@ -178,6 +178,22 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
   | NSD discovery | Started. mDNS queries were sent. |
   | Plain UDP (control) | Blocked: no reply with the VPN up, `EACCES` with it down. |
   | `getaddrinfo` | Failed, and no query left the phone. Android 17's resolver already blocks this path, so `82da9204` is defence in depth here. |
+- **Build 54, fixed** (`vpncheck-b54-{up,down}.txt`). Every leak is closed, with the VPN up and with it down:
+
+  | Probe | Result on build 54 |
+  |---|---|
+  | Multicast joins (IPv4, IPv6) | Refused (`EPERM`). |
+  | `SO_BINDTODEVICE` | Refused (`EPERM`). |
+  | NSD discovery | Fails to start. |
+  | Plain UDP, `getaddrinfo` | Blocked, as on build 53. |
+
+  With the probe running, nothing but the control ping left on `wlan0`.
+- **Capture control:** during each capture, root (exempt from lockdown) pings the Wi-Fi DNS server, and that ping has to appear in it. The first build 54 "down" captures were empty without it: tcpdump's output buffer never reached the file before the capture was killed. `tcpdump -l` fixed that. Build 53's captures had flushed, so its leak findings stand.
+- **On the phone:**
+  - netd running; the `setsockopt` and `getsockopt` BPF programs loaded, so the 5.10 verifier accepted the new code;
+  - the `mfw_*` chains installed and hooked into `INPUT`, `FORWARD` and `OUTPUT`;
+  - `kcheck.sh` clean (no kernel reports, no crashes, Wi-Fi, 3 cameras, modem, fingerprint, Bluetooth), lockdown `[confidentiality]`, GmsCompat running.
+- adb over Wi-Fi dropped once in each "down" run on both builds and came back with `adb connect` to the port from `adb mdns services`. The scripts now match the phone under that `IP:port` name too.
 
 ## Banking
 
@@ -209,7 +225,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 3. **Hardening**, one feature per build, each verified on the phone. The sorted list is in [Phase 3: framework hardening, sorted](#phase-3-framework-hardening-sorted).
    - A1, the window manager PID/UID fix: **done (build 52)**.
    - Boot-time codec abort in `system_server`: **fixed (build 53)**.
-   - The VPN lockdown leaks: in progress (build 54).
+   - The VPN lockdown leaks: **done (build 54)**.
 4. **Integrity support** in the framework.
 5. **Calls and SMS end to end** once a SIM is available.
 6. **On-device coding agent with system access.** Details in the section below.
