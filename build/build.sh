@@ -12,6 +12,9 @@ set -euo pipefail
 
 VOL=${VOL:-lineage-build}
 IMAGE=${IMAGE:-lineage-build:24}
+# The container name. Another one gets past a container Docker failed to
+# remove (e.g. after a VM GUARD kill: "did not receive an exit event").
+NAME=${NAME:-lineage-build}
 
 # Android 17 Soong analysis holds over 30 GB (measured 2026-11-11: ~8 GB RAM
 # plus ~26 GB in zram), far more than the VM's 22 GB. It completes only with
@@ -52,7 +55,7 @@ for v in GOMEMLIMIT GOGC GODEBUG SOONG_INCREMENTAL_ANALYSIS SOONG_PERIODIC_MEMPR
     fi
 done
 
-docker run --rm --name lineage-build \
+docker run --rm --name "$NAME" \
     --memory="$MEM" --memory-swap="$MEMSWAP" --cpus="$CPUS" --cpu-shares=256 \
     -e NINJA_HIGHMEM_NUM_JOBS=1 -e JOBS="$JOBS" -e TARGET="$TARGET" -e VARIANT="$VARIANT" \
     "${passthru[@]}" \
