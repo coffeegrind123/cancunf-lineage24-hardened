@@ -80,7 +80,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 **Measured, not matched by title.** Our ROM tree is a shallow clone, and upstream fixes reach it in other forms, so each commit was fetched as a patch and checked against our tree by content ([`build/graphene-present.py`](../build/graphene-present.py)): the share of its added lines that are in the target file, and the share of its removed lines still there. Controls: two commits we ported score 100% with nothing left to remove; auto-reboot (not ported) scores 4%. Of 1,075 commits not in our port, **196 are already in our tree**, almost all of them Google's own security fixes, which LineageOS merged with the 2026-11-01 security patch level. Every Google fix that didn't score as present was read by hand against our tree: all are in it except the window manager one in A.
 
 **A. Security fixes missing from our tree.** One build each, or a few per build when they touch the same area.
-- **Window manager PID/UID mixup** (`ef402132a8`): `sanitizePrivateFlags()` checked `INTERNAL_SYSTEM_WINDOW` and `MANAGE_ACTIVITY_TASKS` with the caller's PID in the UID slot. An app whose process gets a PID equal to a privileged UID (1000, or SystemUI's app UID) can give its window `PRIVATE_FLAG_TRUSTED_OVERLAY` and get past the overlay and tapjacking protections. **Build 52.**
+- **Window manager PID/UID mixup** (`ef402132a8`): **done (build 52)**, see [A1](#a1-2026-12-06-window-manager-piduid-mixup) below.
 - **VPN lockdown leaks:** DNS leak when the VPN is down (netd `82da9204`), `SO_BINDTODEVICE` for apps under lockdown (`4cf9ccdf76`), `NsdService` connections (`ce1d010c49`), multicast (`67a5069ac0`, netd `dcef5ccb`), the `CLOSE_QUIC_CONNECTION` optimisation that bypasses the VPN (`d9ec5b946f`).
 - **GrapheneOS fixes of upstream bugs:** `RecoverySystem.verifyPackage` (`69964de0a1`), the synthetic password protector ID collision check (`b2ccec0ad4`), a use-after-free in `PipTouchHandler` (`00b2ff99f2`), the password-metrics feature check (`8c796aab7e`), a calling-UID filter meant for instant apps (`22bb7f36b4`), `MATCH_ARCHIVED_PACKAGES` handling (`73614ac321`), the adb epoll fix (`4d73d56b`), strict SQL checks in ContactsProvider for every targetSdk (`c4129a1c`), APN read permission for every targetSdk (`1c8d5dc006`).
 - Found while checking, not fixed anywhere yet: Android 17's `WindowState.setHiddenWhileLockedByAppLock()` has the sub-window bug that `dd49054ebe` fixed in `setHiddenWhileSuspended()` (it checks `mAttrs.type`, not the base type). It is behind the `appLockCore` flag, which is off.
@@ -123,6 +123,18 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 
 **Order:** A first (window manager, VPN leaks, upstream bug fixes), then B in the order listed, then C (auto-reboot, PIN scrambling and the auto-off timers first; the Network and Sensors permissions next; exploit protection, USB-C and duress after their kernel or hardware checks), then D. Each feature: port, build, sign, install, the feature's own proof on the phone, publish.
 
+### A1 (2026-12-06): window manager PID/UID mixup
+
+- **Patch:** `patches/frameworks_base/0080` (GrapheneOS `ef402132a8`, unchanged). Build 52 (`1796547541`).
+- **The bug:** `WindowManagerService.sanitizePrivateFlags()` called `hasPermission(perm, callingUid, callingPid)`, but `hasPermission` takes `(perm, pid, uid)`. It decides whether a window may add `PRIVATE_FLAG_TRUSTED_OVERLAY` or `PRIVATE_FLAG_IS_ROUNDED_CORNERS_OVERLAY` (needs `INTERNAL_SYSTEM_WINDOW`) or `PRIVATE_FLAG_INTERCEPT_GLOBAL_DRAG_AND_DROP` (needs `MANAGE_ACTIVITY_TASKS`) on relayout.
+- **Worse than the survey thought.** No PID race is needed. When a window changes only its attributes, `ViewRootImpl` sends them with `relayoutAsync`, a `oneway` binder call, and for oneway calls `Binder.getCallingPid()` is 0. The swapped check then asks about **uid 0, root, and is granted**. So any app could add all three flags to its own window with `Window.setAttributes()`.
+- **What the flags give:** `INTERCEPT_GLOBAL_DRAG_AND_DROP` is read straight from the window's attributes by `DragState.targetInterceptsGlobalDrag()`, with no other check. `IS_ROUNDED_CORNERS_OVERLAY` makes a window's surface `SKIP_SCREENSHOT` when it is created. `TRUSTED_OVERLAY`'s input trust has a second check (`WindowState.isWindowTrustedOverlay()` also needs the session's `mCanAddInternalSystemWindow`, checked correctly when the session opens), so that flag alone did not make an app's window a trusted overlay.
+- **Proof:** `lineage-build/port/wmflagcheck.sh`, using a test app (`port/wmflagcheck/apk/`, signed with AOSP's public testkey, so it holds no signature permission). Its activity window starts without `TRUSTED_OVERLAY`, then asks for it through `Window.setAttributes()`. The app also logs `checkPermission(INTERNAL_SYSTEM_WINDOW)` with its real PID and UID in both orders: denied both ways on both builds, so a kept flag can only come from the PID 0 path.
+  - Build 51 (`1796509145`, unfixed): WMS's copy of the window gains `TRUSTED_OVERLAY`, no warning.
+  - Build 52: the flag is stripped, and WMS logs "Removing PRIVATE_FLAG_IS_ROUNDED_CORNERS_OVERLAY or PRIVATE_FLAG_TRUSTED_OVERLAY ... because it doesn't have INTERNAL_SYSTEM_WINDOW permission".
+- A first attempt ran the test from `app_process` as shell. Android 17's `WindowManagerService.openSession()` refuses a process ActivityManager doesn't know ("Unknown pid"), so the test has to be an app. A copy signed with our platform key was not granted `INTERNAL_SYSTEM_WINDOW` either when installed as a user app, so it was no help as a positive control.
+- **Checks on build 52:** `kcheck.sh` clean (no kernel reports, no crashes, camera, modem, Wi-Fi, fingerprint, Bluetooth), lockdown `[confidentiality]`, the GmsCompat process running. Build 51 ran 10.9 h before the update with nothing in its kernel log or crash buffer.
+
 ## Banking
 
 - Play Integrity spoofing goes **into the framework**, so no root is needed:
@@ -151,7 +163,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
    - still to verify: FCM delivery of a real message (needs a sender with Firebase credentials), Play Store sign-in and an install, and the Play Integrity verdict (expected to fail until phase 4).
    - location: **done 2026-11-17**. GrapheneOS's network location provider, its settings and the Wi-Fi scan fixes are ported ([06-gmscompat-port.md](06-gmscompat-port.md#location-follow-up-2026-11-16)). Indoors, a network fix arrives about 30 s after boot at ~10 m accuracy (details in "Location" below).
 3. **Hardening**, one feature per build, each verified on the phone. The sorted list is in [Phase 3: framework hardening, sorted](#phase-3-framework-hardening-sorted).
-   - A1, the window manager PID/UID fix: in progress (build 52).
+   - A1, the window manager PID/UID fix: **done (build 52)**.
 4. **Integrity support** in the framework.
 5. **Calls and SMS end to end** once a SIM is available.
 6. **On-device coding agent with system access.** Details in the section below.

@@ -11,7 +11,7 @@ A LineageOS 24 (Android 17) build for the **moto g54 5G** (XT2343-2, `cancunf`, 
 | Plain LineageOS 24 for cancunf | done: release-signed builds run on the phone; hardware checked without a SIM (sensors, cameras, Wi-Fi, BT, NFC, GNSS, audio, modem). The first build bootlooped on a missing thermal-HAL library, fixed by device patch 0015; see [docs/09-first-install.md](docs/09-first-install.md). Port fixes in [docs/04-build-host.md](docs/04-build-host.md#our-changes-to-synced-trees) |
 | Release keys and signing | done: [`build/keys.sh`](build/keys.sh), [`build/sign.sh`](build/sign.sh); keys stay on the build disk |
 | GrapheneOS GmsCompat (sandboxed Google Play) | ported and running: GmsCore runs sandboxed, FCM registers, location requests are rerouted to the OS, and GrapheneOS's network location provider gives indoor fixes. Next: FCM delivery and Play sign-in checks. [docs/06-gmscompat-port.md](docs/06-gmscompat-port.md), [docs/05-plan.md](docs/05-plan.md#location) |
-| GrapheneOS hardening, as far as hardware allows | kernel: GrapheneOS's config and code hardening done (phase 9, seventeen features), see the kernel row; framework: planned (phase 3) |
+| GrapheneOS hardening, as far as hardware allows | kernel: GrapheneOS's config and code hardening done (phase 9, seventeen features), see the kernel row; framework: phase 3 started, the first fix (window manager PID/UID mixup) in build 52, see docs/05 |
 | Root-free Play Integrity support | planned (phase 4) |
 | VoLTE calls / SMS | phase 5. No SIM yet, so only the no-SIM half can be verified |
 | pi coding agent with system access (privileged bridge, Computer Control) | planned (phase 6) |
