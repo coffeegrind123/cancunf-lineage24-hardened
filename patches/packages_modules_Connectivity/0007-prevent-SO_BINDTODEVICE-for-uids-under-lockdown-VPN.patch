@@ -1,0 +1,125 @@
+From 4566c12912b19e23aeba01b0e90d1cc70f33d4c0 Mon Sep 17 00:00:00 2001
+From: Fred Underwood <underwoodfred@proton.me>
+Date: Tue, 15 Oct 2024 15:19:44 +1000
+Subject: [PATCH 7/9] prevent SO_BINDTODEVICE for uids under lockdown VPN
+
+---
+ bpf/progs/netd.c                                  | 15 +++++++++++++++
+ bpf/progs/netd.h                                  |  1 +
+ .../src/android/net/BpfNetMapsConstants.java      |  4 +++-
+ service/src/com/android/server/BpfNetMaps.java    |  9 +++++++++
+ 4 files changed, 28 insertions(+), 1 deletion(-)
+
+diff --git a/bpf/progs/netd.c b/bpf/progs/netd.c
+index 81a3f1c750..5d26aac612 100644
+--- a/bpf/progs/netd.c
++++ b/bpf/progs/netd.c
+@@ -1528,6 +1528,21 @@ function int inet_setsockopt(struct bpf_sockopt *ctx,
+         return SETSOCKOPT_ALLOWED;
+     }
+ 
++    {
++        // Prevent SO_BINDTODEVICE from being triggered by a UID that is under a lockdown VPN as
++        // this can leak unicast traffic. Can only do this for regular apps as some core system and
++        // system apps rely on this being allowed.
++        // TODO: Review IP_UNICAST_IF and IP_PKTINFO.
++        // TODO: Review PermissionMonitor#hasRestrictedNetworkPermission to see if this covers all
++        //  of the system uids that need to SO_BINDTODEVICE. These uids do not have
++        //  LOCKDOWN_VPN_MATCH.
++        if ((uidRule & LOCKDOWN_VPN_REGULAR_APP_MATCH)
++                && ctx->level == SOL_SOCKET
++                && ctx->optname == SO_BINDTODEVICE) {
++            return SETSOCKOPT_EPERM;
++        }
++    }
++
+     {
+         // Prevent kernel-generated multicast traffic (IGMP, MLD) from being triggered by a
+         // UID that is under a lockdown VPN. A known leak that still exists is when a UID joins a multicast
+diff --git a/bpf/progs/netd.h b/bpf/progs/netd.h
+index f0d1384aff..2a9c7e2087 100644
+--- a/bpf/progs/netd.h
++++ b/bpf/progs/netd.h
+@@ -270,6 +270,7 @@ enum UidOwnerMatchType : uint32_t {
+     OEM_DENY_3_MATCH = (1 << 11),
+     BACKGROUND_MATCH = (1 << 12),
+     PENALTY_BOX_ADMIN_MATCH = (1 << 13),
++    LOCKDOWN_VPN_REGULAR_APP_MATCH = (1 << 30),
+ };
+ // LINT.ThenChange(../framework/src/android/net/BpfNetMapsConstants.java)
+ 
+diff --git a/framework/src/android/net/BpfNetMapsConstants.java b/framework/src/android/net/BpfNetMapsConstants.java
+index b58425cb09..1819c9c57b 100644
+--- a/framework/src/android/net/BpfNetMapsConstants.java
++++ b/framework/src/android/net/BpfNetMapsConstants.java
+@@ -109,6 +109,7 @@ public class BpfNetMapsConstants {
+     public static final long OEM_DENY_3_MATCH = (1 << 11);
+     public static final long BACKGROUND_MATCH = (1 << 12);
+     public static final long PENALTY_BOX_ADMIN_MATCH = (1 << 13);
++    public static final long LOCKDOWN_VPN_REGULAR_APP_MATCH = (1 << 30);
+ 
+     public static final List<Pair<Long, String>> MATCH_LIST = Arrays.asList(
+             Pair.create(HAPPY_BOX_MATCH, "HAPPY_BOX_MATCH"),
+@@ -124,7 +125,8 @@ public class BpfNetMapsConstants {
+             Pair.create(OEM_DENY_2_MATCH, "OEM_DENY_2_MATCH"),
+             Pair.create(OEM_DENY_3_MATCH, "OEM_DENY_3_MATCH"),
+             Pair.create(BACKGROUND_MATCH, "BACKGROUND_MATCH"),
+-            Pair.create(PENALTY_BOX_ADMIN_MATCH, "PENALTY_BOX_ADMIN_MATCH")
++            Pair.create(PENALTY_BOX_ADMIN_MATCH, "PENALTY_BOX_ADMIN_MATCH"),
++            Pair.create(LOCKDOWN_VPN_REGULAR_APP_MATCH, "LOCKDOWN_VPN_REGULAR_APP_MATCH")
+     );
+ 
+     /**
+diff --git a/service/src/com/android/server/BpfNetMaps.java b/service/src/com/android/server/BpfNetMaps.java
+index c1a47997af..426a356526 100644
+--- a/service/src/com/android/server/BpfNetMaps.java
++++ b/service/src/com/android/server/BpfNetMaps.java
+@@ -37,6 +37,7 @@ import static android.net.BpfNetMapsConstants.LOOPBACK_ACCESS_METRICS_ENABLED_MA
+ import static android.net.BpfNetMapsConstants.LOOPBACK_CHECKS_ENABLED_MAP_PATH;
+ import static android.net.BpfNetMapsConstants.PERMISSION_PROPAGATION_ENABLED_MAP_PATH;
+ import static android.net.BpfNetMapsConstants.UID_MIGRATION_ENABLED_MAP_PATH;
++import static android.net.BpfNetMapsConstants.LOCKDOWN_VPN_REGULAR_APP_MATCH;
+ import static android.net.BpfNetMapsConstants.UID_OWNER_MAP_PATH;
+ import static android.net.BpfNetMapsConstants.UID_PERMISSION_CHUNK_MAP_PATH;
+ import static android.net.BpfNetMapsConstants.UID_PERMISSION_MAP_PATH;
+@@ -100,6 +101,7 @@ import android.annotation.Nullable;
+ import android.app.StatsManager;
+ import android.content.Context;
+ import android.net.BpfNetMapsUtils;
++import android.ext.ConnectivityUtil;
+ import android.net.INetd;
+ import android.net.UidOwnerValue;
+ import android.os.Build;
+@@ -287,6 +289,8 @@ public class BpfNetMaps {
+         return sL4sSupported;
+     }
+ 
++    private Context mContext;
++
+     /**
+      * Set configurationMap for test.
+      */
+@@ -977,6 +981,7 @@ public class BpfNetMaps {
+         mNetd = netd;
+         mDeps = deps;
+         mInterfaceTracker = interfaceTracker;
++        mContext = context;
+     }
+ 
+     private void maybeThrow(final int err, final String msg) {
+@@ -1353,8 +1358,12 @@ public class BpfNetMaps {
+ 
+         if (add) {
+             addRule(uid, LOCKDOWN_VPN_MATCH, "updateUidLockdownRule");
++            if (!ConnectivityUtil.isSystem(mContext, uid)) {
++                addRule(uid, LOCKDOWN_VPN_REGULAR_APP_MATCH, "updateUidLockdownRule");
++            }
+         } else {
+             removeRule(uid, LOCKDOWN_VPN_MATCH, "updateUidLockdownRule");
++            removeRule(uid, LOCKDOWN_VPN_REGULAR_APP_MATCH, "updateUidLockdownRule");
+         }
+     }
+ 
+-- 
+2.43.0
+

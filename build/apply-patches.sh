@@ -46,6 +46,8 @@ declare -A PATHS=(
     [vendor_lineage]=vendor/lineage
     # Backuptool misfiring on erofs (docs/04)
     [system_update_engine]=system/update_engine
+    # Phase 3 hardening (docs/05)
+    [system_netd]=system/netd
 )
 
 # Binary edits to vendor blobs. They can't ship as patches because this repo

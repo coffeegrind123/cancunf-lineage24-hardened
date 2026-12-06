@@ -1,0 +1,44 @@
+From 88cb77eaa4f006a8730c7272ea4b4ca9252c6e22 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Sun, 6 Dec 2026 14:55:17 +0000
+Subject: [PATCH 8/9] disable CLOSE_QUIC_CONNECTION power optimization that
+ bypasses VPN
+
+(cherry picked from GrapheneOS commit d9ec5b946f)
+
+[cancunf: LineageOS 7c04d86653 already turns the default off, but leaves
+it switchable through device_config; this hard-codes it off, as
+GrapheneOS does. Adapted to LineageOS isFeatureEnabled() line.]
+
+Change-Id: I1e4b264fc013884105288cca8282c15f610a8a35
+---
+ service/src/com/android/server/ConnectivityService.java | 6 +-----
+ 1 file changed, 1 insertion(+), 5 deletions(-)
+
+diff --git a/service/src/com/android/server/ConnectivityService.java b/service/src/com/android/server/ConnectivityService.java
+index 7682d50826..4c6fb7364c 100644
+--- a/service/src/com/android/server/ConnectivityService.java
++++ b/service/src/com/android/server/ConnectivityService.java
+@@ -1550,7 +1550,7 @@ public class ConnectivityService extends IConnectivityManager.Stub
+     private final boolean mIngressToVpnAddressFiltering;
+ 
+     // Flag to close QUIC connection for registered sockets when apps lose network access.
+-    private final boolean mCloseQuicConnection;
++    private final boolean mCloseQuicConnection = false;
+ 
+     // This is null if mCloseQuicConnection is false
+     @Nullable
+@@ -2895,10 +2895,6 @@ public class ConnectivityService extends IConnectivityManager.Stub
+ 
+         mL2capNetworkProvider = mDeps.makeL2capNetworkProvider(mContext);
+ 
+-        // QUIC connection close is triggered by freezer (U+) or background firewall chain (V+).
+-        // TODO: Allow other firewall chains to close QUIC connection and enable this flag on T+
+-        mCloseQuicConnection = mDeps.isAtLeastU()
+-                && mDeps.isFeatureEnabled(context, CLOSE_QUIC_CONNECTION);
+         if (mCloseQuicConnection) {
+             mQuicConnectionCloser = mDeps.makeQuicConnectionCloser(mNetworkForNetId, mHandler);
+         } else {
+-- 
+2.43.0
+

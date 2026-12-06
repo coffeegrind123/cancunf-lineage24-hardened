@@ -1,0 +1,63 @@
+From cc790c4364b980a621d5e33eb8eeb7ae4b5d85a2 Mon Sep 17 00:00:00 2001
+From: Fred Underwood <underwoodfred@proton.me>
+Date: Wed, 16 Jul 2025 20:55:08 +1000
+Subject: [PATCH 9/9] prevent NsdService#connect for lockdown VPN clients
+
+Squashed with 41a3812d85334d7c9e99645f319c30edb1e03199
+
+[cancunf: NsdManager hunk adapted: our constructor lacks the INTERNET
+compat branch from GrapheneOS 8a26e9c360 (network permission).]
+
+Change-Id: I42b2fb5a85aa454b3e66fe3f98a30080266b7c27
+---
+ framework-t/src/android/net/nsd/NsdManager.java  | 7 ++++++-
+ service-t/src/com/android/server/NsdService.java | 7 +++++++
+ 2 files changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/framework-t/src/android/net/nsd/NsdManager.java b/framework-t/src/android/net/nsd/NsdManager.java
+index a49ac9d4a2..6bcf69a38b 100644
+--- a/framework-t/src/android/net/nsd/NsdManager.java
++++ b/framework-t/src/android/net/nsd/NsdManager.java
+@@ -1179,8 +1179,13 @@ public final class NsdManager {
+         mHandler = new ServiceHandler(ConnectivityThread.getInstanceLooper());
+ 
+         try {
+-            mService = service.connect(new NsdCallbackImpl(mHandler), CompatChanges.isChangeEnabled(
++            INsdServiceConnector connector = service.connect(new NsdCallbackImpl(mHandler), CompatChanges.isChangeEnabled(
+                     ENABLE_PLATFORM_MDNS_BACKEND), context.getPackageName());
++            if (connector == null) {
++                mService = createStubbedINsdServiceConnector();
++            } else {
++                mService = connector;
++            }
+         } catch (RemoteException e) {
+             throw new RuntimeException("Failed to connect to NsdService");
+         }
+diff --git a/service-t/src/com/android/server/NsdService.java b/service-t/src/com/android/server/NsdService.java
+index d94acb810d..e4baea3e9e 100644
+--- a/service-t/src/com/android/server/NsdService.java
++++ b/service-t/src/com/android/server/NsdService.java
+@@ -84,6 +84,7 @@ import android.content.Context;
+ import android.content.Intent;
+ import android.content.pm.ApplicationInfo;
+ import android.content.pm.PackageManager;
++import android.ext.ConnectivityUtil;
+ import android.net.ConnectivityManager;
+ import android.net.INetd;
+ import android.net.InetAddresses;
+@@ -3448,6 +3449,12 @@ public class NsdService extends INsdManager.Stub {
+         if (cb == null) {
+             throw new IllegalArgumentException("Unknown client callback from uid=" + uid);
+         }
++        // Unfortunately we have to allow system apps to use this service even when under a lockdown
++        // VPN, otherwise would break things.
++        if (ConnectivityUtil.isRegularAppWithLockdownVpnEnabled(mContext, uid)) {
++            Log.d(TAG, "connect(): caller (uid " + uid + ") is under VPN lockdown, returning null");
++            return null;
++        }
+         if (DBG) Log.d(TAG, "New client connect. useJavaBackend=" + useJavaBackend);
+         final INsdServiceConnector connector = new NsdServiceConnector();
+         mHandler.sendMessage(mHandler.obtainMessage(NsdManager.REGISTER_CLIENT,
+-- 
+2.43.0
+

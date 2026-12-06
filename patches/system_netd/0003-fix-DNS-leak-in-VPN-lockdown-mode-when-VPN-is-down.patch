@@ -1,0 +1,41 @@
+From 54fdb8f9097b032855b686c0ad770f02a1251d2f Mon Sep 17 00:00:00 2001
+From: Fred Underwood <underwoodfred@proton.me>
+Date: Tue, 22 Oct 2024 17:15:50 +1000
+Subject: [PATCH 3/3] fix DNS leak in VPN lockdown mode when VPN is down
+
+This is an extension of the original GrapheneOS DNS leak blocking from
+May 2024 with a fix for the fallback routing.
+
+    commit 2710991021914dfba9f5ae6840846be7ce80460c
+    Author: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+    Date:   Thu May 9 23:02:17 2024 +0300
+
+        fix DNS leak in VPN lockdown mode when VPN is down
+
+[cancunf: the second hunk (explicitlySelected for the VPN network) is
+already in LineageOS as fb7e470 "VPN-covered DNS traffic may not fall
+through"; only the first hunk applies.]
+
+Change-Id: Ic561a526857b1f8d28b97b31db871b06712acc63
+---
+ server/NetworkController.cpp | 4 ++--
+ 1 file changed, 2 insertions(+), 2 deletions(-)
+
+diff --git a/server/NetworkController.cpp b/server/NetworkController.cpp
+index 5105f9f..992aef9 100644
+--- a/server/NetworkController.cpp
++++ b/server/NetworkController.cpp
+@@ -216,8 +216,8 @@ int NetworkController::setDefaultNetwork(unsigned netId) {
+ 
+ uint32_t NetworkController::getNetworkForDnsLocked(unsigned* netId, uid_t uid) const {
+     Fwmark fwmark;
+-    fwmark.protectedFromVpn = true;
+-    fwmark.permission = PERMISSION_SYSTEM;
++    fwmark.protectedFromVpn = canProtectLocked(uid, *netId);
++    fwmark.permission = getPermissionForUserLocked(uid);
+ 
+     Network* appDefaultNetwork = getPhysicalOrUnreachableNetworkForUserLocked(uid);
+     unsigned defaultNetId = appDefaultNetwork ? appDefaultNetwork->getNetId() : mDefaultNetId;
+-- 
+2.43.0
+
