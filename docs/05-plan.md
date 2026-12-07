@@ -82,7 +82,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 **A. Security fixes missing from our tree.** One build each, or a few per build when they touch the same area.
 - **Window manager PID/UID mixup** (`ef402132a8`): **done (build 52)**, see [A1](#a1-2026-12-06-window-manager-piduid-mixup) below.
 - **VPN lockdown leaks:** DNS leak when the VPN is down (netd `82da9204`), `SO_BINDTODEVICE` for apps under lockdown (`4cf9ccdf76`), `NsdService` connections (`ce1d010c49`), multicast (`67a5069ac0`, netd `dcef5ccb`), the `CLOSE_QUIC_CONNECTION` optimisation that bypasses the VPN (`d9ec5b946f`). **Done (build 54)**, see [VPN lockdown leaks](#vpn-lockdown-leaks-2026-12-06-build-54) below.
-- **GrapheneOS fixes of upstream bugs:** `RecoverySystem.verifyPackage` (`69964de0a1`), the synthetic password protector ID collision check (`b2ccec0ad4`), a use-after-free in `PipTouchHandler` (`00b2ff99f2`), the password-metrics feature check (`8c796aab7e`), a calling-UID filter meant for instant apps (`22bb7f36b4`), `MATCH_ARCHIVED_PACKAGES` handling (`73614ac321`), the adb epoll fix (`4d73d56b`), strict SQL checks in ContactsProvider for every targetSdk (`c4129a1c`), APN read permission for every targetSdk (`1c8d5dc006`).
+- **GrapheneOS fixes of upstream bugs:** `RecoverySystem.verifyPackage` (`69964de0a1`), the synthetic password protector ID collision check (`b2ccec0ad4`), a use-after-free in `PipTouchHandler` (`00b2ff99f2`), the password-metrics feature check (`8c796aab7e`), a calling-UID filter meant for instant apps (`22bb7f36b4`), `MATCH_ARCHIVED_PACKAGES` handling (`73614ac321`), the adb epoll fix (`4d73d56b`), strict SQL checks in ContactsProvider for every targetSdk (`c4129a1c`), APN read permission for every targetSdk (`1c8d5dc006`). **Done (build 55)**, see [GrapheneOS fixes of upstream bugs](#grapheneos-fixes-of-upstream-bugs-2026-12-07-build-55) below.
 - Found while checking, not fixed anywhere yet: Android 17's `WindowState.setHiddenWhileLockedByAppLock()` has the sub-window bug that `dd49054ebe` fixed in `setHiddenWhileSuspended()` (it checks `mAttrs.type`, not the base type). It is behind the `appLockCore` flag, which is off.
 
 **B. Self-contained hardening, no settings UI.** One feature per build.
@@ -195,6 +195,54 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
   - `kcheck.sh` clean (no kernel reports, no crashes, Wi-Fi, 3 cameras, modem, fingerprint, Bluetooth), lockdown `[confidentiality]`, GmsCompat running.
 - adb over Wi-Fi dropped once in each "down" run on both builds and came back with `adb connect` to the port from `adb mdns services`. The scripts now match the phone under that `IP:port` name too.
 
+### GrapheneOS fixes of upstream bugs (2026-12-07, build 55)
+
+**Status: done (build 55, `1796630466`).** This completes list A.
+
+- **Patches** (authorship kept; every one was checked absent from our tree by content first):
+
+  | Tree | Patch | GrapheneOS commit | Fix |
+  |---|---|---|---|
+  | frameworks/base | 0083 | `69964de0a1` | `RecoverySystem.verifyPackage` accepted a signature block with several certificates or `SignedData` entries and checked only the first. Not directly exploitable (update_engine verifies again, with downgrade protection), but the first layer should hold on its own |
+  | frameworks/base | 0084 | `00b2ff99f2` | PiP (`pip2`, which is on here): `PipTouchState` kept the `MotionEvent` object, which the input system recycles, and read it later. It now keeps only the event's source |
+  | frameworks/base | 0085 | `8c796aab7e` | `DevicePolicyManagerService.getPasswordMinimumMetricsUnchecked` built the "no device admin feature" result and dropped it instead of returning it |
+  | frameworks/base | 0086 | `22bb7f36b4` | activity resolution no longer applies a calling-UID filter meant for instant apps; the only setter passed the target's UID, or 0 (system) for the resolver |
+  | frameworks/base | 0087 | `73614ac321` | `getPackageUid` with `MATCH_ARCHIVED_PACKAGES` returned a UID for a package that is neither installed nor archived for the user. That let an unprivileged installer install a package without confirmation if it had installed it in another user |
+  | frameworks/base | 0088 | `1c8d5dc006` | APN read permission for every targetSdk |
+  | frameworks/base | 0089 | `b2ccec0ad4` | synthetic password protector IDs: the collision check never looked at existing protectors. Adapted: our tree lacks GrapheneOS's `LockDomain` parameter, so one hunk's context differs |
+  | `packages/modules/adb` (new to `apply-patches.sh`) | 0001 | `4d73d56b` | adbd: remove a JDWP connection's fd from epoll before handing it to the callback, which may close it first (adbd aborted with `EBADF`; GrapheneOS os-issue-tracker#2724) |
+  | `packages/providers/ContactsProvider` (new to `apply-patches.sh`) | 0001 | `c4129a1c` | strict SQL checks for every targetSdk |
+
+  All three repos replay cleanly from the manifest base.
+- **Behaviour proof** for the two that drop a targetSdk gate: `lineage-build/port/listacheck.sh` with two test apps (`port/listacheck/`).
+  - The test app targets SDK 29 and holds no permissions.
+  - A helper app holding `READ_CONTACTS` grants it read access to one throwaway contact. The grant can't come from the shell: grants issued through `am` come from `system_server`, and `UriGrantsManagerService` refuses those.
+  - **APN:** the test app queries `telephony/carriers` for the `apn` column only.
+  - **Contacts:** it queries the granted contact with a subquery in the selection, `_id IN (SELECT _id)`. A subquery can read past the provider's own WHERE clause. A function in the projection is no test: ContactsProvider's `SqlChecker` refuses that on every targetSdk.
+
+  | | Build 54 (`listacheck-b54.txt`) | Build 55 (`listacheck-b55.txt`) |
+  |---|---|---|
+  | `platform_compat` | `enableSinceTargetSdk=30` (APN), `=37` (contacts) | no targetSdk gate on either |
+  | APN query | allowed: all 6,722 APN rows | `SecurityException: No permission to access APN settings` |
+  | Contacts subquery | allowed, runs | `IllegalArgumentException: Invalid token SELECT` |
+  | Contacts plain query (control) | allowed | allowed |
+
+  The ContactsProvider aconfig flag `enforce_strict_sql_checks` is on, so the compat gate was the only thing in the way.
+- **Code proof** for the six with no clean trigger on a phone (races, a use-after-free, an internal collision, a malformed signature): `lineage-build/port/listacode.sh <build id> <tag>` decompiles the build's signed target_files (framework.jar, services.jar, SystemUI.apk) with baksmali and checks each method. Build 54 is the control (`listacode-b54.txt`), build 55 the result (`listacode-b55.txt`):
+
+  | Patch | Build 54 | Build 55 |
+  |---|---|---|
+  | 0083 | no "multiple certificates" / "multiple signedData" checks | both present |
+  | 0084 | field `mLatestMotionEvent:MotionEvent`, stored by `onTouchEvent`, read by two `PipTouchHandler` lambdas | field `mLatestMotionEventSource:I` only (R8 inlined the getter) |
+  | 0085 | `new PasswordMetrics(-1)` built, then falls through | `return-object` of it |
+  | 0086 | `setFilterCallingUid` present, 8 field accesses | setter gone; the field keeps its `USER_NULL` default, and its 5 remaining reads go to a function that now ignores it |
+  | 0087 | no `getArchiveState` check | present |
+  | 0089 | `static generateProtectorId()J` | `synchronized generateProtectorId(I)J`, `mGeneratedProtectorIds`, existing protectors listed |
+
+  adb 0001 is native code with no string change: its proof is the source and the replay. This phone has no adbd JDWP abort on record.
+- **Build:** this one recompiled SystemUI (kotlinc with an 8 GB heap) next to metalava and R8. At `JOBS=3` and at `JOBS=2` those ran together, overflowed the 7.5 GiB cap into zram, and the VM guard killed the build twice with no action finished. `JOBS=1` built it in 55 minutes. Use `JOBS=1` for a change that touches SystemUI.
+- **On the phone:** booted in 71 s; `kcheck.sh` clean (no kernel reports, no crashes, Wi-Fi, 3 cameras, modem, fingerprint, Bluetooth); lockdown `[confidentiality]`; GmsCompat running.
+
 ## Banking
 
 - Play Integrity spoofing goes **into the framework**, so no root is needed:
@@ -226,6 +274,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
    - A1, the window manager PID/UID fix: **done (build 52)**.
    - Boot-time codec abort in `system_server`: **fixed (build 53)**.
    - The VPN lockdown leaks: **done (build 54)**.
+   - GrapheneOS's fixes of upstream bugs (the rest of list A): **done (build 55)**.
 4. **Integrity support** in the framework.
 5. **Calls and SMS end to end** once a SIM is available.
 6. **On-device coding agent with system access.** Details in the section below.
