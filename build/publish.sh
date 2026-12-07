@@ -5,12 +5,16 @@
 #   build/publish.sh 1794655118      # a specific build
 #   DRY_RUN=1 build/publish.sh       # make the incrementals, print the feed, publish nothing
 #   INCR_SOURCES=3                   # how many older builds get an incremental
+#   PRUNE=0                          # keep every older /lin/release/<id> (see step 4)
 #
 # The repository keeps only the latest release:
 #   1. create release <tag> with the full OTA plus one incremental per recent
 #      older build, and verify every upload,
 #   2. force-push the feed files to the "ota" branch,
-#   3. delete every older release and its tag.
+#   3. delete every older release and its tag,
+#   4. delete every older /lin/release/<id> (and debug-* build) except the
+#      incremental sources: at ~8 GB a build, keeping them all filled the
+#      590 GB build disk to 94% by build 55. Newer dirs are never touched.
 # The order matters: the feed never points at a deleted file.
 #
 # Feed layout (branch "ota"):
@@ -33,7 +37,8 @@
 # ota_property_files lets the Updater stream the payload into update_engine
 # instead of downloading the zip to /data first.
 #
-# The signed target files stay on the build disk: incrementals need them.
+# The signed target files of the incremental sources stay on the build disk:
+# the next publish makes its incrementals from them.
 set -euo pipefail
 
 REPO=${REPO:-coffeegrind123/cancunf-lineage24-hardened}
@@ -41,6 +46,7 @@ FEED_BRANCH=${FEED_BRANCH:-ota}
 LEGACY_FEED=ota.json
 TAG_PREFIX=cancunf-
 INCR_SOURCES=${INCR_SOURCES:-3}
+PRUNE=${PRUNE:-1}
 VOL=${VOL:-lineage-build}
 IMAGE=${IMAGE:-lineage-build:24}
 # Staging stays off the 9p mount of the Windows home: a 1.7 GB write there
@@ -184,3 +190,24 @@ for old in $(gh release list -R "$REPO" --limit 100 --json tagName --jq '.[].tag
     gh release delete "$old" -R "$REPO" --yes --cleanup-tag
     echo "deleted old release $old"
 done
+
+# 4. Only this build and its incremental sources stay on the build disk.
+if [ "$PRUNE" = 0 ]; then
+    echo "PRUNE=0: older builds kept in /lin/release"
+    exit 0
+fi
+vol -e ID="$id" -e KEEP=" $id ${incr[*]} " "$IMAGE" bash -c '
+    set -e
+    for d in /lin/release/*/; do
+        s=$(basename "$d")
+        if [[ $s =~ ^[0-9]+$ ]]; then
+            [ "$s" -lt "$ID" ] || continue
+        elif [[ $s != debug-* ]]; then
+            continue
+        fi
+        [[ $KEEP == *" $s "* ]] && continue
+        rm -rf -- "$d"
+        echo "pruned /lin/release/$s"
+    done
+    echo "release dirs kept: $(ls /lin/release | tr "\n" " ")"
+    df -h /lin | tail -1'

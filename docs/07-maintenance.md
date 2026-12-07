@@ -125,10 +125,11 @@ Verified on build `1794922880` after its publish (2026-11-21): the update check 
    - `<id>.json` for the new build itself: `[]`, which the Updater shows as no update.
    - `ota.json`: the full OTA, for builds with the fixed URI.
 
-   For the `{incr}` builds, one without a file gets HTTP 404, which the Updater shows as an error, so keep the target files of every such build that may be on a phone.
+   For the `{incr}` builds, one without a file gets HTTP 404, which the Updater shows as an error. Those are builds `1794905814` and older, which no longer run anywhere; their directories were pruned on 2026-12-07 (step 6).
 5. Deletes every older `cancunf-*` release and its tag. Only the latest release is kept on GitHub, and the old ones go only after the new feed is live, so the feed never points at a deleted file.
+6. Prunes the build disk: deletes every `/lin/release/<id>` older than the new build, and every `debug-*` build, except the `INCR_SOURCES` it just made incrementals from. Those stay because the next publish makes its incrementals from their signed target files. A build newer than the one being published is never touched. Each build takes about 8 GB; keeping them all had filled the 590 GB build disk to 94% by build 55. `PRUNE=0` skips this step.
 
-`DRY_RUN=1` makes the incrementals, prints the feed files and publishes nothing.
+`DRY_RUN=1` makes the incrementals, prints the feed files and publishes nothing (and prunes nothing).
 
 Measured on build `1794730100` (2026-11-15): each incremental takes about 2.5 minutes to make. From the previous build it was 220 KB (only the feed URI changed); from builds with the camera and secure-element patches missing it was about 6 MB. The phone installed the full OTA by streaming in 11.5 minutes, with nothing stored on `/data`. Uploading a 1.68 GB full OTA takes about 25 minutes on this connection (~1 MB/s).
 
