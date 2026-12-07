@@ -1,0 +1,57 @@
+From a80e3487062aa4ea5922b8bc03cfee5c4a8b1420 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Mon, 7 Dec 2026 14:04:25 +0000
+Subject: [PATCH] pthread: use the early-safe random helper for the stack
+ layout
+
+The secondary stack randomisation calls arc4random_uniform() from
+__allocate_thread_mapping(), which also runs before main() in every
+process, first-stage init included. On a device with no hwrng and no
+bootloader rng-seed (cancunf: no RNDR, no /chosen/rng-seed), the CRNG
+is not ready when first-stage init starts and /dev/urandom does not
+exist yet, so arc4random aborts init and the kernel panics: build 56
+never booted.
+
+Use __libc_arc4random_uniform_or_zero(), which bionic already uses for
+the shadow call stack offset for the same reason. It is
+arc4random_uniform() everywhere except first-stage init before the
+CRNG is ready, where it returns 0: the gap is then the one guard page
+the code already enforces, and the stack top is not offset.
+
+Change-Id: Ie7098000e6aca48ad11817a8c2e353ba545376c7
+---
+ libc/bionic/pthread_create.cpp | 11 +++++++++--
+ 1 file changed, 9 insertions(+), 2 deletions(-)
+
+diff --git a/libc/bionic/pthread_create.cpp b/libc/bionic/pthread_create.cpp
+index a55c6cebb..4cb8b2786 100644
+--- a/libc/bionic/pthread_create.cpp
++++ b/libc/bionic/pthread_create.cpp
+@@ -247,7 +247,13 @@ ThreadMapping __allocate_thread_mapping(size_t stack_size, size_t stack_guard_si
+   //
+   // For the main thread, the stack isn't in this mapping and we don't need to
+   // add a random gap.
+-  size_t gap_size = __builtin_align_up(arc4random_uniform(max_gap_size), page_size());
++  //
++  // This runs before main() in every process, first-stage init included, so
++  // use the wrapper that returns 0 instead of aborting when getrandom(2) has
++  // no entropy yet. A device with no hwrng and no bootloader rng-seed reaches
++  // first-stage init before the CRNG is ready, and /dev/urandom doesn't exist
++  // yet, so plain arc4random aborts init and the kernel panics.
++  size_t gap_size = __builtin_align_up(__libc_arc4random_uniform_or_zero(max_gap_size), page_size());
+   if (stack_size > 0 && gap_size == 0) gap_size = page_size();
+ 
+   // Allocate in order: stack guard, stack, (random) guard page(s), pthread_internal_t, static TLS, libgen buffers, guard page.
+@@ -329,7 +335,8 @@ ThreadMapping __allocate_thread_mapping(size_t stack_size, size_t stack_guard_si
+   result.stack_base = space;
+   // Choose a random base within the first page of the stack. Waste no more
+   // than the space originally wasted by pthread_internal_t for compatibility.
+-  result.stack_top = space + stack_guard_size + stack_size - arc4random_uniform(sizeof(pthread_internal_t));
++  // (Not random in first-stage init before the CRNG is ready; see above.)
++  result.stack_top = space + stack_guard_size + stack_size - __libc_arc4random_uniform_or_zero(sizeof(pthread_internal_t));
+   result.stack_top = __builtin_align_down(result.stack_top, 16);
+   return result;
+ }
+-- 
+2.43.0
+
