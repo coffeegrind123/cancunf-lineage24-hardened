@@ -86,7 +86,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 - Found while checking, not fixed anywhere yet: Android 17's `WindowState.setHiddenWhileLockedByAppLock()` has the sub-window bug that `dd49054ebe` fixed in `setHiddenWhileSuspended()` (it checks `mAttrs.type`, not the base type). It is behind the `appLockCore` flag, which is off.
 
 **B. Self-contained hardening, no settings UI.** One feature per build.
-1. **bionic, stack and thread layout:** guard pages between static TLS and the stack (`4aefb578a`), `pthread_internal_t` behind a guard page (`369305a66`), secondary stack randomisation (`ff25c2716`), 8 MiB default thread stacks on 64-bit (`d4cf925cb`), a better `pthread_attr` junk fill (`a613f9531`).
+1. **bionic, stack and thread layout:** guard pages between static TLS and the stack (`4aefb578a`), `pthread_internal_t` behind a guard page (`369305a66`), secondary stack randomisation (`ff25c2716`), 8 MiB default thread stacks on 64-bit (`d4cf925cb`), a better `pthread_attr` junk fill (`a613f9531`). **Done (build 57)**, see [B1](#b1-bionic-stack-and-thread-layout-2026-12-07-build-57) below.
 2. **bionic, libc internals:** `__stack_chk_guard` read-only at runtime (`73467ccbb`), zeroed leading canary byte on 64-bit (`4eab7fcea`), XOR-mangled thread-local destructors (`69a6ac460`), `pthread_atfork` handlers in mmap'd, write-protected memory (`5e9626d25`, `123a997e0`), blocking `getrandom` with no urandom fallback (`c77a9aa83`), a real `explicit_bzero` (`e16c6cef0`).
 3. **bionic, no `brk`/`sbrk`** (`6eba97552`): stubs that fail. Check vendor binaries first.
 4. **Kernel mitigations set at boot** (`system/core` `9c80b632e`, `3e94915ce`, `d77429885`; sepolicy `70e70a99e`): `protected_symlinks`/`hardlinks`, `protected_fifos`/`regular`, tighter mount permissions.
@@ -242,6 +242,39 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
   adb 0001 is native code with no string change: its proof is the source and the replay. This phone has no adbd JDWP abort on record.
 - **Build:** this one recompiled SystemUI (kotlinc with an 8 GB heap) next to metalava and R8. At `JOBS=3` and at `JOBS=2` those ran together, overflowed the 7.5 GiB cap into zram, and the VM guard killed the build twice with no action finished. `JOBS=1` built it in 55 minutes. Use `JOBS=1` for a change that touches SystemUI.
 - **On the phone:** booted in 71 s; `kcheck.sh` clean (no kernel reports, no crashes, Wi-Fi, 3 cameras, modem, fingerprint, Bluetooth); lockdown `[confidentiality]`; GmsCompat running.
+
+### B1: bionic stack and thread layout (2026-12-07, build 57)
+
+**Status: done (build 57, `1796652290`).**
+
+- **Patches** (`patches/bionic`; authorship kept, each checked absent by content first; all apply and replay cleanly from the manifest base):
+
+  | Patch | GrapheneOS commit | Change |
+  |---|---|---|
+  | 0002 | `4aefb578a` | a guard page between the stack and static TLS (they used to share one read-write mapping) |
+  | 0003 | `369305a66` | `pthread_internal_t` moves off the top of the stack into its own page(s) beside static TLS, behind that guard |
+  | 0004 | `ff25c2716` | the guard becomes a random gap of 1 page up to half the stack size (64-bit), and the stack top gets a random offset of up to `sizeof(pthread_internal_t)` |
+  | 0005 | `d4cf925cb` | default thread stack 8 MiB minus the signal stack on 64-bit (was 1 MiB minus it); `MAP_NORESERVE`, so only touched pages cost memory |
+  | 0006 | `a613f9531` | `pthread_attr_destroy` fills with `0xdf` (was `0x42`, a plausible small value) |
+  | 0007 | ours | see "Build 56 did not boot" below |
+
+- **Build 56 did not boot** (`1796643244`, 0002-0006 only). The phone fell back to build 55 after 143 s. Nothing reached logd, pstore was empty, and the preloader record ends at the switch to `_b`. Cause: 0004 calls `arc4random_uniform()` in `__allocate_thread_mapping()`, which also runs before `main()` for the main thread, in every process, first-stage init included. This phone has nothing to seed the CRNG before init: no `rng` CPU feature (no RNDR) and no `/chosen/rng-seed` from the bootloader (only `kaslr-seed`). So `getrandom(GRND_NONBLOCK)` has no entropy yet, `/dev/urandom` doesn't exist yet, and `arc4random` aborts init, which panics the kernel. Our bionic already documents this failure in `private/bionic_arc4random.h`. Pixels get an `rng-seed` from their bootloader, and GrapheneOS's `getentropy` blocks (`c77a9aa83`, list B2), so GrapheneOS never meets it.
+  - **Fix (0007):** use `__libc_arc4random_uniform_or_zero()`, which bionic already uses for the shadow call stack offset for the same reason. It is `arc4random_uniform()` in every process except first-stage init before the CRNG is ready; there it returns 0, which gives the one guard page the code already enforces and no top offset. Build 57 (0002-0007) booted in 51 s. 0007 is the only change between the two builds, which confirms the cause.
+  - **Porting rule:** any GrapheneOS change that draws randomness on a path that runs before `main()` (libc init, the linker, static init) needs the same check here. Pixels always have a bootloader seed; this phone has none. B2's blocking `getrandom` (`c77a9aa83`) needs the same look: it would make first-stage init wait for the CRNG.
+- **Proof:** `lineage-build/port/stackcheck.sh TAG [RUNS]` runs `port/stackcheck/stackcheck` (C, built with the NDK in a capped container by `stackcheck/build.sh`; dynamically linked, so it measures the phone's own `libc.so`). For four threads per run it reads `pthread_getattr_np`, `pthread_self()`, a static-TLS variable and `/proc/self/maps`. A forked child's thread then reads upward from its stack one byte per page until it reaches its own `pthread_internal_t`, as a linear overflow would. 5 runs each; build 55 is the control:
+
+  | | Build 55 (`stackcheck-b55.txt`) | Build 57 (`stackcheck-b57.txt`) |
+  |---|---|---|
+  | default stack size | 1,015,808 | 8,355,840 |
+  | `pthread_internal_t` | at the stack top, in the stack's mapping | in its own mapping, above a `---p` gap |
+  | gap above the stack | none | 84 KiB to 3.75 MiB: 20 different values in 20 threads |
+  | first frame to stack mapping end | 13,460 bytes, every thread | 340 to 852 bytes, varies per thread |
+  | static TLS | 960 bytes above the stack top, same mapping | separate mapping, behind the gap |
+  | `pthread_attr_destroy` fill | `0x42` | `0xdf` |
+  | upward walk from the stack | reaches `pthread_internal_t`, no fault | `SIGSEGV` (`SEGV_ACCERR`) in the gap |
+
+- **Build:** a bionic change, ~40,000 actions, but ccache kept it short; `JOBS=3` had one memory-stall line during packaging and no kill.
+- **On the phone:** `kcheck.sh` clean (same modules, Wi-Fi, 3 cameras, modem, fingerprint with 0 HAL deaths, Bluetooth); the camera opened in photo and video mode; the only crashes since boot are the proof's own probes; lockdown `[confidentiality]`; GmsCompat running. No vendor blob depended on the old layout.
 
 ## Banking
 
