@@ -1,0 +1,27 @@
+From d94a7cf2e9905c76323debbb0943538ba16207a0 Mon Sep 17 00:00:00 2001
+From: Artem Smirnov <artem@smirnov.page>
+Date: Tue, 28 Jul 2026 18:16:05 +0300
+Subject: [PATCH] always enforce strict SQL checks regardless of app targetSdk
+
+---
+ src/com/android/providers/contacts/ChangeIds.java | 3 +--
+ 1 file changed, 1 insertion(+), 2 deletions(-)
+
+diff --git a/src/com/android/providers/contacts/ChangeIds.java b/src/com/android/providers/contacts/ChangeIds.java
+index 54b9df2..050ff86 100644
+--- a/src/com/android/providers/contacts/ChangeIds.java
++++ b/src/com/android/providers/contacts/ChangeIds.java
+@@ -52,9 +52,8 @@ public class ChangeIds {
+ 
+     /**
+      * Enforces strict sql checks for callers accessing `com.android.contacts/data` uris without
+-     * READ_CONTACTS permission, starting after {@link android.os.Build.VERSION_CODES#BAKLAVA}.
++     * READ_CONTACTS permission.
+      */
+     @ChangeId
+-    @EnabledAfter(targetSdkVersion = Build.VERSION_CODES.BAKLAVA)
+     public static final long ENFORCE_STRICT_SQL_CHECKS = 484953293L;
+ }
+-- 
+2.43.0
+

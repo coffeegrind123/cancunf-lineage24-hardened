@@ -1,0 +1,100 @@
+From 301bce64d675a7296f1a3bab9b167d4fe649c6b1 Mon Sep 17 00:00:00 2001
+From: Andrew Gunnerson <accounts+github@chiller3.com>
+Date: Sat, 8 Mar 2025 18:47:45 -0500
+Subject: [PATCH] adbconnection_listen: Remove connection fd from epoll before
+ invoking callback
+
+In init_jdwp(), the callback invokes a nested fdevent_run_on_looper()
+callback, which takes ownership of the connection fd and moves it to a
+JdwpProcess instance, which does further communication on the socket.
+However, the fdevent callback runs on a different thread, making this
+inherently racy. It's possible for the JdwpProcess instance to be
+destroyed and the fd closed prior to the fd getting unregistered from
+epoll in adbconnection_listen(). Trying to remove a closed fd from epoll
+results in the syscall failing with -EBADF.
+
+This commit fixes the issue by having adbconnection_listen() unregister
+the fd prior to invoking the callback. We unconditionally unregister the
+fd anyway and the callback isn't given access to epoll. The existing
+adbconnection test is also updated to close the connection fd to
+simulate this scenario.
+
+Fixes: GrapheneOS/os-issue-tracker#2724
+
+Signed-off-by: Andrew Gunnerson <accounts+github@chiller3.com>
+---
+ libs/adbconnection/adbconnection_server.cpp |  9 +++++----
+ libs/adbconnection/tests.cc                 | 14 ++++++++++++--
+ 2 files changed, 17 insertions(+), 6 deletions(-)
+
+diff --git a/libs/adbconnection/adbconnection_server.cpp b/libs/adbconnection/adbconnection_server.cpp
+index 2413ee6..8ca6848 100644
+--- a/libs/adbconnection/adbconnection_server.cpp
++++ b/libs/adbconnection/adbconnection_server.cpp
+@@ -138,16 +138,17 @@ void adbconnection_listen(void (*callback)(int fd, ProcessInfo process)) {
+         }
+ 
+         auto process_info = readProcessInfoFromSocket(it->get());
++
++        if (epoll_ctl(epfd.get(), EPOLL_CTL_DEL, event.data.fd, nullptr) != 0) {
++          PLOG(FATAL) << "failed to delete fd " << event.data.fd << " from JDWP epoll fd";
++        }
++
+         if (process_info) {
+           callback(it->release(), *process_info);
+         } else {
+           LOG(ERROR) << "Unable to read ProcessInfo from app startup";
+         }
+ 
+-        if (epoll_ctl(epfd.get(), EPOLL_CTL_DEL, event.data.fd, nullptr) != 0) {
+-          PLOG(FATAL) << "failed to delete fd " << event.data.fd << " from JDWP epoll fd";
+-        }
+-
+         pending_connections.erase(it);
+       }
+     }
+diff --git a/libs/adbconnection/tests.cc b/libs/adbconnection/tests.cc
+index f44550a..29ecd3d 100644
+--- a/libs/adbconnection/tests.cc
++++ b/libs/adbconnection/tests.cc
+@@ -46,12 +46,14 @@ void waitForUpdateReceived() {
+   cv.wait(lock);
+ }
+ 
++std::atomic_bool should_run = true;
++
+ void server_callback(int fd, ProcessInfo process) {
+   info = process;
+   onUpdateReceived();
+   // After the first processinfo update is received, jdwp_service in adbd takes over reading
+   // from the fd leveraging fdevent system. We emulate it by reading on a regular basis.
+-  while (true) {
++  while (should_run) {
+     auto optional = readProcessInfoFromSocket(fd);
+     if (optional) {
+       info = *optional;
+@@ -59,6 +61,9 @@ void server_callback(int fd, ProcessInfo process) {
+     }
+     std::this_thread::sleep_for(std::chrono::milliseconds(10));
+   }
++
++  onUpdateReceived();
++  close(fd);
+ }
+ 
+ // This test mimics an app starting up and sending data as zygote is specializing
+@@ -110,4 +115,9 @@ TEST(LibAdbConnectionTest, TestComm) {
+   EXPECT_EQ(info.process_name, "my_process_name");
+   EXPECT_EQ(info.user_id, 888);
+   EXPECT_TRUE(info.waiting_for_debugger);
+-}
+\ No newline at end of file
++
++  should_run = false;
++  waitForUpdateReceived();
++  // Wait for server to finish processing epoll events.
++  sleep(1);
++}
+-- 
+2.43.0
+

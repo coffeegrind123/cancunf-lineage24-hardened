@@ -1,0 +1,25 @@
+From ba086f0c094961305bd243edaca0131eb36e83d0 Mon Sep 17 00:00:00 2001
+From: Artem Smirnov <artem@smirnov.page>
+Date: Tue, 28 Jul 2026 19:32:59 +0300
+Subject: [PATCH 88/89] always require APN read permission regardless of app
+ targetSdk
+
+---
+ core/java/android/provider/Telephony.java | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/core/java/android/provider/Telephony.java b/core/java/android/provider/Telephony.java
+index 0e0ebea50d..d3fa1a8045 100644
+--- a/core/java/android/provider/Telephony.java
++++ b/core/java/android/provider/Telephony.java
+@@ -4026,7 +4026,6 @@ public final class Telephony {
+          * @hide
+          */
+         @ChangeId
+-        @EnabledAfter(targetSdkVersion = android.os.Build.VERSION_CODES.Q)
+         public static final long APN_READING_PERMISSION_CHANGE_ID = 124107808L;
+     }
+ 
+-- 
+2.43.0
+

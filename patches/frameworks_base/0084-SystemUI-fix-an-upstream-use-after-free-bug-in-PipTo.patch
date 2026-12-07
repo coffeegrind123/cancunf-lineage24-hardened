@@ -1,0 +1,100 @@
+From 0d19df46620f2b4fdeadcb298bec4813c32282e9 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Sat, 24 Oct 2026 02:19:52 +0000
+Subject: [PATCH 84/89] SystemUI: fix an upstream use-after-free bug in
+ PipTouchHandler
+
+`MotionEvent ev` parameter of onTouchEvent() is owned by the caller. Accessing it after return from
+ onTouchEvent() is unsafe since MotionEvent objects have a native component and are pooled/freed by
+ the caller.
+---
+ .../wm/shell/pip2/phone/PipTouchHandler.java        | 10 +++++-----
+ .../android/wm/shell/pip2/phone/PipTouchState.java  | 13 +++++++------
+ 2 files changed, 12 insertions(+), 11 deletions(-)
+
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/pip2/phone/PipTouchHandler.java b/libs/WindowManager/Shell/src/com/android/wm/shell/pip2/phone/PipTouchHandler.java
+index 78616f98dc..da8d4a34b0 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/pip2/phone/PipTouchHandler.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/pip2/phone/PipTouchHandler.java
+@@ -540,7 +540,7 @@ public class PipTouchHandler implements PipTransitionState.PipTransitionStateCha
+         }
+ 
+         if ((ev.getAction() == MotionEvent.ACTION_DOWN || mTouchState.isUserInteracting())
+-                && isDismissTargetEnabled(ev)
++                && isDismissTargetEnabled(ev.getSource())
+                 && mPipDismissTargetHandler.maybeConsumeMotionEvent(ev)) {
+             // If the first touch event occurs within the magnetic field, pass the ACTION_DOWN event
+             // to the touch state. Touch state needs a DOWN event in order to later process MOVE
+@@ -877,7 +877,7 @@ public class PipTouchHandler implements PipTransitionState.PipTransitionStateCha
+ 
+             if (touchState.startedDragging()) {
+                 mSavedSnapFraction = -1f;
+-                if (isDismissTargetEnabled(touchState.getLatestMotionEvent())) {
++                if (isDismissTargetEnabled(touchState.getLatestMotionEventSource())) {
+                     mPipDismissTargetHandler.showDismissTargetMaybe();
+                 }
+             }
+@@ -1092,11 +1092,11 @@ public class PipTouchHandler implements PipTransitionState.PipTransitionStateCha
+         }
+     }
+ 
+-    private boolean isDismissTargetEnabled(MotionEvent ev) {
++    private boolean isDismissTargetEnabled(int source) {
+         // Only allow dismiss target to be shown and enabled on touch screen and stylus input
+         return !mPipDesktopState.isDraggingPipAcrossDisplaysEnabled()
+-                || ev.getSource() == InputDevice.SOURCE_TOUCHSCREEN
+-                || ev.getSource() == InputDevice.SOURCE_STYLUS;
++                || source == InputDevice.SOURCE_TOUCHSCREEN
++                || source == InputDevice.SOURCE_STYLUS;
+     }
+ 
+     /**
+diff --git a/libs/WindowManager/Shell/src/com/android/wm/shell/pip2/phone/PipTouchState.java b/libs/WindowManager/Shell/src/com/android/wm/shell/pip2/phone/PipTouchState.java
+index 3139b3eea6..f49b051c10 100644
+--- a/libs/WindowManager/Shell/src/com/android/wm/shell/pip2/phone/PipTouchState.java
++++ b/libs/WindowManager/Shell/src/com/android/wm/shell/pip2/phone/PipTouchState.java
+@@ -54,7 +54,7 @@ public class PipTouchState {
+     private final PointF mLastTouch = new PointF();
+     private final PointF mLastDelta = new PointF();
+     private final PointF mVelocity = new PointF();
+-    private MotionEvent mLatestMotionEvent;
++    private int mLatestMotionEventSource;
+     private boolean mAllowTouches = true;
+ 
+     // Set to false to block both PipTouchHandler and PipResizeGestureHandler's input processing
+@@ -120,7 +120,8 @@ public class PipTouchState {
+                 initOrResetVelocityTracker();
+                 addMovementToVelocityTracker(ev);
+ 
+-                mLatestMotionEvent = ev;
++                // [ev] is owned by the caller
++                mLatestMotionEventSource = ev.getSource();
+                 mActivePointerId = ev.getPointerId(0);
+                 if (DEBUG) {
+                     ProtoLog.e(ShellProtoLogGroup.WM_SHELL_PICTURE_IN_PICTURE,
+@@ -250,10 +251,10 @@ public class PipTouchState {
+     }
+ 
+     /**
+-     * @return the motion event of the latest touch event.
++     * @return the source of the latest touch event.
+      */
+-    public MotionEvent getLatestMotionEvent() {
+-        return mLatestMotionEvent;
++    public int getLatestMotionEventSource() {
++        return mLatestMotionEventSource;
+     }
+ 
+     /**
+@@ -428,7 +429,7 @@ public class PipTouchState {
+         pw.println(innerPrefix + "mLastTouch=" + mLastTouch);
+         pw.println(innerPrefix + "mLastDelta=" + mLastDelta);
+         pw.println(innerPrefix + "mVelocity=" + mVelocity);
+-        pw.println(innerPrefix + "mLatestMotionEvent=" + mLatestMotionEvent);
++        pw.println(innerPrefix + "mLatestMotionEventSource=" + mLatestMotionEventSource);
+         pw.println(innerPrefix + "mIsUserInteracting=" + mIsUserInteracting);
+         pw.println(innerPrefix + "mIsDragging=" + mIsDragging);
+         pw.println(innerPrefix + "mStartedDragging=" + mStartedDragging);
+-- 
+2.43.0
+

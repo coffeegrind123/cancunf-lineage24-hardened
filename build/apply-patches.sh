@@ -48,6 +48,8 @@ declare -A PATHS=(
     [system_update_engine]=system/update_engine
     # Phase 3 hardening (docs/05)
     [system_netd]=system/netd
+    [packages_modules_adb]=packages/modules/adb
+    [packages_providers_ContactsProvider]=packages/providers/ContactsProvider
 )
 
 # Binary edits to vendor blobs. They can't ship as patches because this repo
