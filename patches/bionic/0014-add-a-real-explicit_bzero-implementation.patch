@@ -1,0 +1,90 @@
+From feaba81bf21596ca7d65605ad7a5f9e7f897bbf1 Mon Sep 17 00:00:00 2001
+From: anupritaisno1 <www.anuprita804@gmail.com>
+Date: Wed, 13 Oct 2021 12:30:25 +0300
+Subject: [PATCH 14/15] add a real explicit_bzero implementation
+
+Clang, GCC and other compilers special-case standard C functions like
+memset. Calls to memset will be optimized out.
+
+OpenBSD provides explicit_bzero to work around this but Android simply
+defines it as memset so nothing prevents it from being optimized away.
+
+This implementation uses a memory read constraint via empty inline
+assembly rather than something that may be broken via link-time
+optimization in the future.
+---
+ libc/Android.bp                                        | 1 +
+ libc/bionic/explicit_bzero.cpp                         | 6 ++++++
+ libc/include/string.h                                  | 2 ++
+ libc/libc.map.txt                                      | 1 +
+ libc/upstream-openbsd/android/include/openbsd-compat.h | 4 ----
+ 5 files changed, 10 insertions(+), 4 deletions(-)
+ create mode 100644 libc/bionic/explicit_bzero.cpp
+
+diff --git a/libc/Android.bp b/libc/Android.bp
+index 73cda9a61..3c5470e2a 100644
+--- a/libc/Android.bp
++++ b/libc/Android.bp
+@@ -939,6 +939,7 @@ cc_library_static {
+         "bionic/exec.cpp",
+         "bionic/execinfo.cpp",
+         "bionic/exit.cpp",
++        "bionic/explicit_bzero.cpp",
+         "bionic/faccessat.cpp",
+         "bionic/fchmod.cpp",
+         "bionic/fchmodat.cpp",
+diff --git a/libc/bionic/explicit_bzero.cpp b/libc/bionic/explicit_bzero.cpp
+new file mode 100644
+index 000000000..e3cc182d6
+--- /dev/null
++++ b/libc/bionic/explicit_bzero.cpp
+@@ -0,0 +1,6 @@
++#include <string.h>
++
++void explicit_bzero(void* _Nonnull s, size_t n) {
++  void *ptr = memset(s, 0, n);
++  __asm__ __volatile__("" : : "r"(ptr) : "memory");
++}
+diff --git a/libc/include/string.h b/libc/include/string.h
+index 06793c34e..602fef664 100644
+--- a/libc/include/string.h
++++ b/libc/include/string.h
+@@ -66,6 +66,8 @@ void* _Nonnull memmove(void* _Nonnull __dst, const void* _Nonnull __src, size_t
+  */
+ void* _Nonnull memset(void* _Nonnull __dst, int __ch, size_t __n);
+ 
++void explicit_bzero(void* _Nonnull s, size_t n);
++
+ #if __ANDROID_API__ >= 34
+ /**
+  * [memset_explicit(3)](https://man7.org/linux/man-pages/man3/memset_explicit.3.html)
+diff --git a/libc/libc.map.txt b/libc/libc.map.txt
+index b0633eb32..ebc797286 100644
+--- a/libc/libc.map.txt
++++ b/libc/libc.map.txt
+@@ -333,6 +333,7 @@ LIBC {
+     execvp;
+     execvpe;
+     exit;
++    explicit_bzero; # introduced=33
+     faccessat;
+     fallocate;
+     fallocate64;
+diff --git a/libc/upstream-openbsd/android/include/openbsd-compat.h b/libc/upstream-openbsd/android/include/openbsd-compat.h
+index b89e09ad8..86a67361e 100644
+--- a/libc/upstream-openbsd/android/include/openbsd-compat.h
++++ b/libc/upstream-openbsd/android/include/openbsd-compat.h
+@@ -41,10 +41,6 @@ extern const char* __progname;
+ #define PROTO_NORMAL(x)
+ #define WRAP(x) x
+ 
+-#if !defined(ANDROID_HOST_MUSL)
+-#define explicit_bzero(p, s) memset_explicit(p, 0, s)
+-#endif
+-
+ #if defined(ANDROID_HOST_MUSL)
+ #define __LIBC_HIDDEN__ __attribute__((visibility("hidden")))
+ #endif
+-- 
+2.43.0
+
