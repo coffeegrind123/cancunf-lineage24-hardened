@@ -87,7 +87,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 
 **B. Self-contained hardening, no settings UI.** One feature per build.
 1. **bionic, stack and thread layout:** guard pages between static TLS and the stack (`4aefb578a`), `pthread_internal_t` behind a guard page (`369305a66`), secondary stack randomisation (`ff25c2716`), 8 MiB default thread stacks on 64-bit (`d4cf925cb`), a better `pthread_attr` junk fill (`a613f9531`). **Done (build 57)**, see [B1](#b1-bionic-stack-and-thread-layout-2026-12-07-build-57) below.
-2. **bionic, libc internals:** `__stack_chk_guard` read-only at runtime (`73467ccbb`), zeroed leading canary byte on 64-bit (`4eab7fcea`), XOR-mangled thread-local destructors (`69a6ac460`), `pthread_atfork` handlers in mmap'd, write-protected memory (`5e9626d25`, `123a997e0`), blocking `getrandom` with no urandom fallback (`c77a9aa83`), a real `explicit_bzero` (`e16c6cef0`).
+2. **bionic, libc internals:** `__stack_chk_guard` read-only at runtime (`73467ccbb`), zeroed leading canary byte on 64-bit (`4eab7fcea`), XOR-mangled thread-local destructors (`69a6ac460`), `pthread_atfork` handlers in mmap'd, write-protected memory (`5e9626d25`, `123a997e0`), blocking `getrandom` with no urandom fallback (`c77a9aa83`), a real `explicit_bzero` (`e16c6cef0`). **Done (build 58)**, see [B2](#b2-bionic-libc-internals-2026-12-08-build-58) below.
 3. **bionic, no `brk`/`sbrk`** (`6eba97552`): stubs that fail. Check vendor binaries first.
 4. **Kernel mitigations set at boot** (`system/core` `9c80b632e`, `3e94915ce`, `d77429885`; sepolicy `70e70a99e`): `protected_symlinks`/`hardlinks`, `protected_fifos`/`regular`, tighter mount permissions.
 5. **SELinux:** no `execmem` for the zygote (`f54b2a7ff`), no `system_server_startup` domain (`964dea0a3`).
@@ -275,6 +275,50 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 
 - **Build:** a bionic change, ~40,000 actions, but ccache kept it short; `JOBS=3` had one memory-stall line during packaging and no kill.
 - **On the phone:** `kcheck.sh` clean (same modules, Wi-Fi, 3 cameras, modem, fingerprint with 0 HAL deaths, Bluetooth); the camera opened in photo and video mode; the only crashes since boot are the proof's own probes; lockdown `[confidentiality]`; GmsCompat running. No vendor blob depended on the old layout.
+
+### B2: bionic libc internals (2026-12-08, build 58)
+
+**Status: done (build 58, `1796736950`).**
+
+- **Patches** (`patches/bionic`; authorship kept, each checked absent by content first; all apply and replay cleanly from the manifest base):
+
+  | Patch | GrapheneOS commit | Change |
+  |---|---|---|
+  | 0008 | `73467ccbb` | `__stack_chk_guard` gets a page of its own, made read-only after `android_reset_stack_guards()` (which the zygote calls in every app) |
+  | 0009 | `4eab7fcea` | on 64-bit the canary's leading byte is zero, so a string overflow that copies up to a NUL can't write the whole canary (56 random bits left) |
+  | 0010 | `69a6ac460` | thread-local destructor pointers are stored XOR-ed with a per-process random cookie |
+  | 0011 | `5e9626d25` | `pthread_atfork` handlers move from the heap to their own `mmap`'d pages, named `atfork handlers` |
+  | 0012 | `123a997e0` | those pages are read-only except while a handler is being added or removed |
+  | 0013 | `c77a9aa83` | `getentropy` calls `getrandom` without `GRND_NONBLOCK` and drops the `/dev/urandom` fallback (that fallback could return unseeded bytes) |
+  | 0014 | `e16c6cef0` | `explicit_bzero` becomes an exported libc function, declared in `string.h` |
+  | 0015 | ours | see "Randomness before `main()`" below |
+  | `prebuilts_abi-dumps_vndk` 0001 | ours | see "Build" below |
+
+- **Randomness before `main()` (0015).** 0010 draws its cookie with `arc4random_buf()` in `__libc_init_globals()`, which runs before `main()` in every process, first-stage init included. On this phone that aborts init, as 0004 did in build 56 (see B1). `__libc_arc4random_buf_or_die()` can't stand in: its 16 `AT_RANDOM` bytes are already taken by the stack guard and the setjmp cookie. 0015 draws the cookie only when `__libc_arc4random_ready()` is true, which is every process except first-stage init before the CRNG is ready. There the cookie stays zero, so that one process keeps unmangled pointers, as before. The other patches draw nothing new before `main()`: 0008 and 0009 keep using the existing `_or_die` call for the guard, and 0013 changes only `getentropy`, which the early-safe helpers never reach before the CRNG is ready (they check with a non-blocking `getrandom` first).
+- **Blocking `getentropy` and boot time (0013).** On a Pixel the bootloader seeds the CRNG, so blocking costs nothing. This phone has no seed and no RNDR, so anything in first-stage init that asks for randomness after `main()` now waits for the CRNG instead of reading `/dev/urandom` before it's seeded. Measured with `/proc/bootprof` (`Kernel_init_done` to `INIT:early-init`, first-stage init's share of the boot), `port/bootbench.sh`:
+
+  | | Build 57 (`bootbench-b57.txt`) | Build 58 (`bootbench-b58.txt` + first boot) |
+  |---|---|---|
+  | first-stage init | 1,439 / 1,448 / 1,471 ms | 1,462 / 1,469 / 1,575 / 1,598 ms |
+  | reboot to `sys.boot_completed` | 50.1 / 67.5 / 93.0 s | 50.4 / 51.6 / 103.0 s |
+
+  No wait shows up: two of four build 58 boots fall inside build 57's range, the other two are 100-130 ms longer, and the whole-boot times overlap.
+- **Build:** 0014 edits `string.h`, which nearly every C and C++ file includes, so this was a near-full rebuild (about 186,000 actions, ccache missing on almost all of them), not B1's 40,000. At `JOBS=3` it ran at about 5,000 actions an hour; `JOBS=6` with a 10 GB cap ran at about 17,000 and compiled everything in 4 h. Two whole-VM crashes interrupted it (a docker bus error, with Windows at 0.4 GB of free RAM and the WSL VM holding 18.7 GB, mostly page cache); the second left Docker's data disk empty. `lineage-build/port/cachedrop.sh` now drops the VM's page cache during a build whenever the VM's free memory falls below 3 GB.
+  - The finished build failed two steps: the libc LLNDK ABI check (`libc.so.llndk.abidiff`, arm and arm64) reports the new `explicit_bzero` as an extension and wants the reference dumps updated. GrapheneOS does the same in its abi-dumps repo ("update libc ABI"). `patches/prebuilts_abi-dumps_vndk/0001` (a new project in `apply-patches.sh`) adds only the two `explicit_bzero` entries to `prebuilts/abi-dumps/vndk/202604/64/{arm64,arm_arm64}/source-based/libc.so.lsdump`. A whole-file copy from our build would also have changed about 300 unrelated lines, because AOSP's references come from a generic `armv8-a` build and ours is cortex-a76. Both checks pass with the new references and fail with the old ones.
+- **Proof:** `lineage-build/port/libccheck.sh TAG [RUNS]` runs `port/libccheck/libccheck` (C, NDK, dynamically linked against the phone's `libc.so`; built by `libccheck/build.sh` with `-fno-stack-protector`), then as root reads systemui's maps and disassembles the phone's `getentropy`. 3 runs each; build 57 is the control:
+
+  | | Build 57 (`libccheck-b57.txt`) | Build 58 (`libccheck-b58.txt`) |
+  |---|---|---|
+  | `__stack_chk_guard` | shares a 32 KiB `rw-p` `.bss` mapping, not page-aligned | page-aligned, its own page |
+  | after `android_reset_stack_guards()` | still `rw-p`; a write succeeds | `r--p`; a write gets `SIGSEGV` (`SEGV_ACCERR`) |
+  | the same page in systemui (a zygote child) | `rw-p` | `r--p`, 4 KiB |
+  | canary leading byte (TLS slot and global) | random | `00` in every run |
+  | thread-local destructor record | the plain function pointer | XOR-mangled: one cookie per process, different in every process; the destructor still runs with its argument |
+  | `pthread_atfork` handlers | in the heap | one `r--p` `[anon:atfork handlers]` page holding our handler; a write gets `SIGSEGV`; prepare, parent and child handlers still run in order |
+  | `getentropy` | `getrandom(..., 1)` (`GRND_NONBLOCK`), then `open("/dev/urandom")` | `getrandom(..., 0)`, no fallback |
+  | `explicit_bzero` | not exported | exported by `libc.so`, zeroes the buffer |
+
+- **On the phone:** first boot to adb in about a minute; `kcheck.sh` clean (321 modules, same as the baseline, Wi-Fi, 3 cameras, modem, fingerprint with 0 HAL deaths, Bluetooth); the camera opened in photo and video mode; the only tombstones are the proof's own two write probes; lockdown `[confidentiality]`; GmsCompat running.
 
 ## Banking
 
