@@ -89,7 +89,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 1. **bionic, stack and thread layout:** guard pages between static TLS and the stack (`4aefb578a`), `pthread_internal_t` behind a guard page (`369305a66`), secondary stack randomisation (`ff25c2716`), 8 MiB default thread stacks on 64-bit (`d4cf925cb`), a better `pthread_attr` junk fill (`a613f9531`). **Done (build 57)**, see [B1](#b1-bionic-stack-and-thread-layout-2026-12-07-build-57) below.
 2. **bionic, libc internals:** `__stack_chk_guard` read-only at runtime (`73467ccbb`), zeroed leading canary byte on 64-bit (`4eab7fcea`), XOR-mangled thread-local destructors (`69a6ac460`), `pthread_atfork` handlers in mmap'd, write-protected memory (`5e9626d25`, `123a997e0`), blocking `getrandom` with no urandom fallback (`c77a9aa83`), a real `explicit_bzero` (`e16c6cef0`). **Done (build 58)**, see [B2](#b2-bionic-libc-internals-2026-12-08-build-58) below.
 3. **bionic, no `brk`/`sbrk`** (`6eba97552`): stubs that fail. Check vendor binaries first. **Done (build 59)**, see [B3](#b3-bionic-no-brksbrk-2026-12-12-build-59) below.
-4. **Kernel mitigations set at boot** (`system/core` `9c80b632e`, `3e94915ce`, `d77429885`; sepolicy `70e70a99e`): `protected_symlinks`/`hardlinks`, `protected_fifos`/`regular`, tighter mount permissions.
+4. **Kernel mitigations set at boot** (`system/core` `9c80b632e`, `3e94915ce`, `d77429885`; sepolicy `70e70a99e`): `protected_symlinks`/`hardlinks`, `protected_fifos`/`regular`, tighter mount permissions. **Done (build 60)**, see [B4](#b4-kernel-mitigations-set-at-boot-2026-12-12-build-60) below.
 5. **SELinux:** no `execmem` for the zygote (`f54b2a7ff`), no `system_server_startup` domain (`964dea0a3`).
 6. **Package and install policy:** no instant apps (`95c91062dd`, `fd7b6f613f`, `4da0677884`), no APEX installs on user builds (`08bf41150e`), no adoptable storage (`f2da58ac5d`, vold `f51adc0`), fs-verity and boot-time checks for system package updates (`4c1074e998`, `52a602f010`, `a0f5e8629f`, `b2694253a3`), no pre-approved PackageInstaller sessions (`9533d6788f`), app visibility filtering can't be turned off (`74da4841bc`), the install confirmation can't be dismissed by a tap outside (`53f67148b8`).
 7. **Users and lock screen:** user IDs never recycled (`e26ffb9c81`), no "add users when locked" (`50e29c78c2`), biometric lockouts permanent until the PIN (`d5fa5efe26`, `4d07ea5dbe`), maximum password length 128 (`e0db6b0e3c`), secrets hidden on the lock screen by default (`3dcd551918`, `95bab9ddc6`), garbage collection after locking (`39b7f08b53`).
@@ -338,6 +338,37 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 
   The two boots differ only in how the phone was shut down before them, which decides whether fs_mgr forces a full check. So on build 59, `e2fsck -fn -tt /dev/block/by-name/nvcfg` forced one (`sbrkcheck-b59-e2fsck.txt`): all five passes, exit 0, and "Memory used: 0k" from the stubbed `sbrk(0)`.
 - **On the phone:** booted first time (slot `_b`); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened in photo and video mode; no new tombstones; lockdown `[confidentiality]`; GmsCompat running.
+
+### B4: kernel mitigations set at boot (2026-12-12, build 60)
+
+**Status: done (build 60, `1797092594`).**
+
+- **Patches** (each checked absent by content first; both projects replay cleanly from the manifest base):
+
+  | Patch | GrapheneOS commit | Change |
+  |---|---|---|
+  | `system_core` 0001 | `9c80b632e` | `init.rc` sets `fs.protected_hardlinks` and `fs.protected_symlinks` to 1 |
+  | `system_core` 0002 | `3e94915ce` | `init.rc` sets `fs.protected_fifos` and `fs.protected_regular` to 2 |
+  | `system_core` 0003 | `d77429885` | first-stage init mounts `/proc` and `/sys` with `nosuid,nodev,noexec`, `/dev/pts` with `nosuid,noexec` |
+  | `system_sepolicy` 0002 | `70e70a99e` | labels `protected_fifos` and `protected_regular` `proc_security`, so init may write them |
+
+  `system_core` is a new project in `apply-patches.sh`. Before porting: no init script in the image sets these sysctls or runs anything from `/proc` or `/sys`, and no device or vendor policy labels the two paths (a second `genfscon` would fail the build).
+- **What they stop:** in a sticky world-writable directory (such as `/data/local/tmp`-style shared dirs or `/tmp` on other systems), following another user's symlink, hard-linking a file you can't read or write, and opening another user's existing FIFO or regular file with `O_CREAT`: the classic link and pre-created-file races. On this kernel all four were off (0).
+- **Proof:** `lineage-build/port/b4check.sh TAG` reads the four sysctls, their labels and the three mount entries, then, in a root-owned `1777` scratch dir, has uid 1000 create a file, a FIFO, a symlink and a `0600` file, and uid 2000 open the file and the FIFO with `O_CREAT`, follow the symlink and hard-link the private file. This userdebug build has no `su`, so `port/asuid/asuid` (NDK, `asuid/build.sh`) drops root to a given uid. Build 59 is the control:
+
+  | | Build 59 (`b4check-b59.txt`) | Build 60 (`b4check-b60.txt`) |
+  |---|---|---|
+  | `protected_hardlinks` / `symlinks` | 0 / 0 | 1 / 1 |
+  | `protected_fifos` / `regular` | 0 / 0, labelled `proc` | 2 / 2, labelled `proc_security` |
+  | `/proc`, `/sys` | `rw,relatime` | `rw,nosuid,nodev,noexec,relatime` |
+  | `/dev/pts` | `rw,relatime` | `rw,nosuid,noexec,relatime` |
+  | other user's file, `O_CREAT` | allowed | refused (`Permission denied`) |
+  | other user's FIFO, `O_CREAT` | allowed (blocks for a reader) | refused |
+  | other user's symlink | followed | refused |
+  | hard link to other user's `0600` file | allowed | refused |
+
+  The SELinux policy is the same in both builds apart from the two labels, so the refusals come from the sysctls.
+- **On the phone:** booted first time (slot `_a`); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened in photo and video mode; no new tombstones; lockdown `[confidentiality]`; GmsCompat running.
 
 ## Banking
 
