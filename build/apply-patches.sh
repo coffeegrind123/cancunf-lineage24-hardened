@@ -48,6 +48,7 @@ declare -A PATHS=(
     [system_update_engine]=system/update_engine
     # Phase 3 hardening (docs/05)
     [system_netd]=system/netd
+    [system_core]=system/core
     [packages_modules_adb]=packages/modules/adb
     [packages_providers_ContactsProvider]=packages/providers/ContactsProvider
     # LLNDK ABI reference for bionic's explicit_bzero (docs/05 B2)
