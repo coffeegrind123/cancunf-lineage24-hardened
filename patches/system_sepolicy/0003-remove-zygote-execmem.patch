@@ -1,0 +1,55 @@
+From 63fadaa95def442af8c66fabbb2ed47af5efef0f Mon Sep 17 00:00:00 2001
+From: Daniel Micay <danielmicay@gmail.com>
+Date: Tue, 25 Feb 2020 06:41:22 -0500
+Subject: [PATCH] remove zygote execmem
+
+GrapheneOS doesn't use the ART JIT compiler.
+---
+ private/app_zygote.te     | 3 ---
+ private/webview_zygote.te | 3 ---
+ private/zygote.te         | 1 -
+ 3 files changed, 7 deletions(-)
+
+diff --git a/private/app_zygote.te b/private/app_zygote.te
+index 97f7ddbbf..efb1e417a 100644
+--- a/private/app_zygote.te
++++ b/private/app_zygote.te
+@@ -17,9 +17,6 @@ allow app_zygote self:global_capability_class_set setpcap;
+ allow app_zygote self:process setcurrent;
+ allow app_zygote isolated_app:process dyntransition;
+ 
+-# For JIT
+-allow app_zygote self:process execmem;
+-
+ # Allow exec mapping from tmpfs (memfds) for binary translation
+ allow app_zygote app_zygote_tmpfs:file execute;
+ allow app_zygote app_zygote:memfd_file execute;
+diff --git a/private/webview_zygote.te b/private/webview_zygote.te
+index 5078186a3..9020ecd1e 100644
+--- a/private/webview_zygote.te
++++ b/private/webview_zygote.te
+@@ -38,9 +38,6 @@ allow webview_zygote apex_module_data_file:dir search;
+ # To load overlay from /apex (vendor APEXes)
+ allow webview_zygote vendor_apex_metadata_file:dir search;
+ 
+-# Allow webview_zygote to create JIT memory.
+-allow webview_zygote self:process execmem;
+-
+ # Allow webview_zygote to stat the files that it opens. It must
+ # be able to inspect them so that it can reopen them on fork
+ # if necessary: b/30963384.
+diff --git a/private/zygote.te b/private/zygote.te
+index 197198c10..d67867936 100644
+--- a/private/zygote.te
++++ b/private/zygote.te
+@@ -117,7 +117,6 @@ allow zygote sdk_sandbox_system_data_file:dir { getattr relabelto search };
+ allow zygote proc_filesystems:file r_file_perms;
+ 
+ # Allow zygote to create JIT memory.
+-allow zygote self:process execmem;
+ allow zygote zygote_tmpfs:file execute;
+ allow zygote ashmem_libcutils_device:chr_file execute;
+ allow zygote zygote:memfd_file execute;
+-- 
+2.43.0
+
