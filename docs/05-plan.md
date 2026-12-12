@@ -88,7 +88,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 **B. Self-contained hardening, no settings UI.** One feature per build.
 1. **bionic, stack and thread layout:** guard pages between static TLS and the stack (`4aefb578a`), `pthread_internal_t` behind a guard page (`369305a66`), secondary stack randomisation (`ff25c2716`), 8 MiB default thread stacks on 64-bit (`d4cf925cb`), a better `pthread_attr` junk fill (`a613f9531`). **Done (build 57)**, see [B1](#b1-bionic-stack-and-thread-layout-2026-12-07-build-57) below.
 2. **bionic, libc internals:** `__stack_chk_guard` read-only at runtime (`73467ccbb`), zeroed leading canary byte on 64-bit (`4eab7fcea`), XOR-mangled thread-local destructors (`69a6ac460`), `pthread_atfork` handlers in mmap'd, write-protected memory (`5e9626d25`, `123a997e0`), blocking `getrandom` with no urandom fallback (`c77a9aa83`), a real `explicit_bzero` (`e16c6cef0`). **Done (build 58)**, see [B2](#b2-bionic-libc-internals-2026-12-08-build-58) below.
-3. **bionic, no `brk`/`sbrk`** (`6eba97552`): stubs that fail. Check vendor binaries first.
+3. **bionic, no `brk`/`sbrk`** (`6eba97552`): stubs that fail. Check vendor binaries first. **Done (build 59)**, see [B3](#b3-bionic-no-brksbrk-2026-12-12-build-59) below.
 4. **Kernel mitigations set at boot** (`system/core` `9c80b632e`, `3e94915ce`, `d77429885`; sepolicy `70e70a99e`): `protected_symlinks`/`hardlinks`, `protected_fifos`/`regular`, tighter mount permissions.
 5. **SELinux:** no `execmem` for the zygote (`f54b2a7ff`), no `system_server_startup` domain (`964dea0a3`).
 6. **Package and install policy:** no instant apps (`95c91062dd`, `fd7b6f613f`, `4da0677884`), no APEX installs on user builds (`08bf41150e`), no adoptable storage (`f2da58ac5d`, vold `f51adc0`), fs-verity and boot-time checks for system package updates (`4c1074e998`, `52a602f010`, `a0f5e8629f`, `b2694253a3`), no pre-approved PackageInstaller sessions (`9533d6788f`), app visibility filtering can't be turned off (`74da4841bc`), the install confirmation can't be dismissed by a tap outside (`53f67148b8`).
@@ -319,6 +319,25 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
   | `explicit_bzero` | not exported | exported by `libc.so`, zeroes the buffer |
 
 - **On the phone:** first boot to adb in about a minute; `kcheck.sh` clean (321 modules, same as the baseline, Wi-Fi, 3 cameras, modem, fingerprint with 0 HAL deaths, Bluetooth); the camera opened in photo and video mode; the only tombstones are the proof's own two write probes; lockdown `[confidentiality]`; GmsCompat running.
+
+### B3: bionic, no `brk`/`sbrk` (2026-12-12, build 59)
+
+**Status: done (build 59, `1797078246`).**
+
+- **Patch:** `patches/bionic/0016` = GrapheneOS `6eba97552`: libc's `brk()` and `sbrk()` always fail with `ENOMEM` (`sbrk` returns `(void*)-1`, `sbrk(0)` included), and the 32-bit `__bionic_brk` the NDK accidentally exported starts at -1. The kernel's `brk` syscall is untouched; the allocators never use it (libc uses scudo; jemalloc isn't shipped and its `sbrk` path, DSS, is compiled out). Checked absent by content first; replays cleanly from the manifest base.
+- **Who calls them:** `llvm-readelf --dyn-syms` over all 4,409 ELF files the build installs (system, system_ext, product, vendor, odm, the dlkm partitions, recovery), vendor blobs included. Only `e2fsck` and `resize2fs` (system and recovery) import `sbrk`. They call `sbrk(0)` only for their resource statistics (the heap growth printed with `-t`), so a failing stub makes that number 0 and changes nothing else. No vendor binary imports `brk`, `sbrk` or `__bionic_brk`.
+- **Proof:** `lineage-build/port/sbrkcheck.sh TAG` runs `port/sbrkcheck/sbrkcheck64` and `sbrkcheck32` (C, NDK, dynamically linked, so they test the phone's 64-bit and 32-bit `libc.so`; `sbrkcheck/build.sh`), then summarises the boot's `e2fsck` log (`/dev/fscklogs/fsck`). Build 58 is the control:
+
+  | | Build 58 (`sbrkcheck-b58.txt`) | Build 59 (`sbrkcheck-b59.txt`) |
+  |---|---|---|
+  | `sbrk(0)`, 64-bit and 32-bit | the current break | `(void*)-1`, `ENOMEM` |
+  | `sbrk(4096)` | the old break; the new page is writable | `(void*)-1`, `ENOMEM` |
+  | `brk(cur + 4096)` | 0 | -1, `ENOMEM` |
+  | raw `brk` syscall | answers | answers (the kernel is unchanged) |
+  | boot-time `e2fsck` (5 vendor ext4 partitions) | full checks after an unclean shutdown (`fs_stat` 0xb), no errors | "clean" after a clean shutdown (`fs_stat` 0x3), no errors |
+
+  The two boots differ only in how the phone was shut down before them, which decides whether fs_mgr forces a full check. So on build 59, `e2fsck -fn -tt /dev/block/by-name/nvcfg` forced one (`sbrkcheck-b59-e2fsck.txt`): all five passes, exit 0, and "Memory used: 0k" from the stubbed `sbrk(0)`.
+- **On the phone:** booted first time (slot `_b`); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened in photo and video mode; no new tombstones; lockdown `[confidentiality]`; GmsCompat running.
 
 ## Banking
 
