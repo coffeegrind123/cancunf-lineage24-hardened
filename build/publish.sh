@@ -148,7 +148,15 @@ while IFS=$'\t' read -r path name size sha; do
     staged=("$s")
     vol -e P="$path" "$IMAGE" bash -c 'cat "$P"' > "$s"
     [ "$(sha256sum "$s" | cut -d' ' -f1)" = "$sha" ] || { echo "staged $name does not match" >&2; exit 1; }
-    gh release upload "$tag" -R "$REPO" "$s"
+    # GitHub's upload endpoint sometimes drops a large body (HTTP 408 "Upload
+    # body timed out due to inactivity", build 60); --clobber replaces any
+    # partial asset, and the size/digest check below catches a bad one.
+    for try in 1 2 3; do
+        gh release upload --clobber "$tag" -R "$REPO" "$s" && break
+        [ "$try" -lt 3 ] || { echo "upload of $name failed 3 times" >&2; exit 1; }
+        echo "upload of $name failed (try $try), retrying" >&2
+        sleep 30
+    done
     rm -f "$s"
     staged=()
 done <<<"$assets"
