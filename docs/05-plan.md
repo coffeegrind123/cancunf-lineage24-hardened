@@ -90,7 +90,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 2. **bionic, libc internals:** `__stack_chk_guard` read-only at runtime (`73467ccbb`), zeroed leading canary byte on 64-bit (`4eab7fcea`), XOR-mangled thread-local destructors (`69a6ac460`), `pthread_atfork` handlers in mmap'd, write-protected memory (`5e9626d25`, `123a997e0`), blocking `getrandom` with no urandom fallback (`c77a9aa83`), a real `explicit_bzero` (`e16c6cef0`). **Done (build 58)**, see [B2](#b2-bionic-libc-internals-2026-12-08-build-58) below.
 3. **bionic, no `brk`/`sbrk`** (`6eba97552`): stubs that fail. Check vendor binaries first. **Done (build 59)**, see [B3](#b3-bionic-no-brksbrk-2026-12-12-build-59) below.
 4. **Kernel mitigations set at boot** (`system/core` `9c80b632e`, `3e94915ce`, `d77429885`; sepolicy `70e70a99e`): `protected_symlinks`/`hardlinks`, `protected_fifos`/`regular`, tighter mount permissions. **Done (build 60)**, see [B4](#b4-kernel-mitigations-set-at-boot-2026-12-12-build-60) below.
-5. **SELinux:** no `execmem` for the zygote (`f54b2a7ff`), no `system_server_startup` domain (`964dea0a3`).
+5. **SELinux:** no `execmem` for the zygote (`f54b2a7ff`), no `system_server_startup` domain (`964dea0a3`). **`f54b2a7ff` done (build 61); `964dea0a3` blocked while ART JIT is on**, see [B5](#b5-selinux-no-execmem-for-the-zygotes-2026-12-13-build-61) below.
 6. **Package and install policy:** no instant apps (`95c91062dd`, `fd7b6f613f`, `4da0677884`), no APEX installs on user builds (`08bf41150e`), no adoptable storage (`f2da58ac5d`, vold `f51adc0`), fs-verity and boot-time checks for system package updates (`4c1074e998`, `52a602f010`, `a0f5e8629f`, `b2694253a3`), no pre-approved PackageInstaller sessions (`9533d6788f`), app visibility filtering can't be turned off (`74da4841bc`), the install confirmation can't be dismissed by a tap outside (`53f67148b8`).
 7. **Users and lock screen:** user IDs never recycled (`e26ffb9c81`), no "add users when locked" (`50e29c78c2`), biometric lockouts permanent until the PIN (`d5fa5efe26`, `4d07ea5dbe`), maximum password length 128 (`e0db6b0e3c`), secrets hidden on the lock screen by default (`3dcd551918`, `95bab9ddc6`), garbage collection after locking (`39b7f08b53`).
 8. **Privacy defaults:** `Build.SERIAL` always `UNKNOWN` (`1f613a1092`), no build fingerprint in screenshot EXIF (`fd4e55e418`), no IMSI or phone number to SUPL servers (`bd75ca83e6`), no automatic location grant to browsers (`a29a80b980`, Permission `638eea6b0`), no DHCP hostname by default (Wifi `7ffb1ae38a`), no unprivileged hardware keepalives (`8bb84f6b32`, Connectivity `6ab5be47d4`).
@@ -369,6 +369,27 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 
   The SELinux policy is the same in both builds apart from the two labels, so the refusals come from the sysctls.
 - **On the phone:** booted first time (slot `_a`); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened in photo and video mode; no new tombstones; lockdown `[confidentiality]`; GmsCompat running.
+
+### B5: SELinux, no execmem for the zygotes (2026-12-13, build 61)
+
+**Status: `f54b2a7ff` done (build 61, `1797112455`). `964dea0a3` not ported: it needs ART JIT off.**
+
+- **Patch:** `system_sepolicy` 0003 = GrapheneOS `f54b2a7ff`: removes `allow { zygote app_zygote webview_zygote } self:process execmem`. All three rules were in our tree; no device, vendor or Lineage policy grants them back (only cuttlefish's, which isn't built). Replays cleanly from the manifest base.
+- **JIT is on in this ROM** (`dalvik.vm.usejit=true`); GrapheneOS's commit message says it doesn't use the ART JIT. So before porting, build 60 was checked for what the zygotes really map: their only executable memory is the shared `memfd:jit-zygote-cache` (a shared file mapping, which SELinux checks as `memfd_file execute`, still allowed), and no zygote, `system_server`, app or WebView renderer holds an anonymous executable mapping. `execmem` was granted but unused.
+- **What it stops:** a compromised zygote (every app and `system_server` is forked from one) can no longer create anonymous writable-and-executable memory or make anonymous memory executable, so injected code has to come from a labelled file.
+- **Proof:** `lineage-build/port/b5check.sh TAG` pulls the loaded policy (`/sys/fs/selinux/policy`) and tests it with `sepolicy-analyze neverallow` and `checkpolicy -b -C` from the tree's host tools, then has Jelly load a page and reads `/proc/<pid>/maps` of the zygotes, `system_server`, Jelly and its WebView renderer, and counts `execmem` denials and crashes. Build 60 is the control:
+
+  | | Build 60 (`b5check-b60.txt`) | Build 61 (`b5check-b61.txt`) |
+  |---|---|---|
+  | `zygote` / `app_zygote` / `webview_zygote` `execmem` | allowed / allowed / allowed | not allowed (all three) |
+  | `system_server_startup` `execmem`; `system_server` | allowed; not allowed | the same |
+  | zygote JIT cache (`memfd:jit-zygote-cache`, `r-xs`) | zygote64, zygote, webview_zygote | the same |
+  | private JIT cache (`memfd:jit-cache`, `r-xs`) | `system_server`, Jelly, renderer | the same |
+  | anonymous executable mappings, any of the six | 0 | 0 |
+  | `execmem` denials; zygote denials; crashes | 0; 0; none | 0; 0; none |
+
+- **`964dea0a3` (no `system_server_startup` domain) can't be ported on its own.** Zygote forks `system_server` into `system_server_startup`, ART's post-fork hook creates system_server's private JIT region there (`JitCodeCache::PostForkChildAction`, the memfd `r-x` view mapped at once "to catch any SELinux permission problems early"), and only then does `setcon` move it to `system_server`, which has neverallows on `execmem` and `memfd_file execute`. Without the startup domain the mapping is refused, `Initialize` returns false and ART aborts with `LOG(FATAL) "Could not create private region after zygote fork"`: `system_server` would crash on every boot. Build 60 shows the region (`r-xs memfd:jit-cache` in `system_server`). GrapheneOS can drop the domain because it turns the JIT off (build `5672822155`, `dalvik.vm.usejit=false`, plus ART `97b9f0b7e0`, `544fee9b5b`, `51c08d8fd7`, `741eacd8bc`, `b1a63cc68e`, `00b5d21ab1`, `7be9bb2105`, `2c1741d06b`, `00f0ae3c98` and frameworks_base `4451ddbc93`, `56069b0259`, `8460b94940` for compiler filters and background dexopt). Open decision for the owner: port that JIT-off series and then `964dea0a3`, keep JIT, or turn the JIT off for `system_server` alone.
+- **On the phone:** booted first time (slot `_b`, 51 s); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened; no new tombstones; lockdown `[confidentiality]`; GmsCompat running.
 
 ## Banking
 
