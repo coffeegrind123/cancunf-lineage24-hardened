@@ -1,0 +1,43 @@
+From 55ca72bde7a55073fe55b064f6cfc92f9d6e2eb7 Mon Sep 17 00:00:00 2001
+From: liamsmith827 <liamsmith827@proton.me>
+Date: Sat, 26 Sep 2026 01:30:26 +0000
+Subject: [PATCH 114/115] remove unprivileged keepalive resources
+
+---
+ core/res/res/values/config.xml  | 6 ------
+ core/res/res/values/symbols.xml | 2 --
+ 2 files changed, 8 deletions(-)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index 8140e220aa..e4202fb7ef 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -396,12 +396,6 @@
+         <item>1,3</item>
+     </string-array>
+ 
+-    <!-- Reserved privileged keepalive slots per transport. -->
+-    <integer translatable="false" name="config_reservedPrivilegedKeepaliveSlots">2</integer>
+-
+-    <!-- Allowed unprivileged keepalive slots per uid. -->
+-    <integer translatable="false" name="config_allowedUnprivilegedKeepalivePerUid">2</integer>
+-
+     <!-- This setting is deprecated, please use
+          com.android.networkstack.tethering.R.array.config_tether_usb_regexs instead. -->
+     <string-array translatable="false" name="config_tether_usb_regexs">
+diff --git a/core/res/res/values/symbols.xml b/core/res/res/values/symbols.xml
+index f20a2b6a0e..104f9c5ecc 100644
+--- a/core/res/res/values/symbols.xml
++++ b/core/res/res/values/symbols.xml
+@@ -2233,8 +2233,6 @@
+   <java-symbol type="integer" name="config_networkDefaultDailyMultipathQuotaBytes" />
+   <java-symbol type="integer" name="config_networkMeteredMultipathPreference" />
+   <java-symbol type="array" name="config_networkSupportedKeepaliveCount" />
+-  <java-symbol type="integer" name="config_reservedPrivilegedKeepaliveSlots" />
+-  <java-symbol type="integer" name="config_allowedUnprivilegedKeepalivePerUid" />
+   <java-symbol type="integer" name="config_notificationsBatteryFullARGB" />
+   <java-symbol type="integer" name="config_notificationsBatteryLedOff" />
+   <java-symbol type="integer" name="config_notificationsBatteryLedOn" />
+-- 
+2.43.0
+

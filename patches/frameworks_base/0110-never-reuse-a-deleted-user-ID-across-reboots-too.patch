@@ -1,5 +1,5 @@
 From 318e36ecb791b7b1205e1ef44220c88cd3d521ce Mon Sep 17 00:00:00 2001
-From: v <v@l>
+From: lineage-build <build@localhost>
 Date: Sun, 13 Dec 2026 08:00:21 +0000
 Subject: [PATCH 110/110] never reuse a deleted user ID, across reboots too
 

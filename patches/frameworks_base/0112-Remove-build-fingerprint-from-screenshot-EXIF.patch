@@ -1,0 +1,24 @@
+From 1487366cd4576da703feed3f7afcaa63dd88aefa Mon Sep 17 00:00:00 2001
+From: June <june@eridan.me>
+Date: Thu, 28 Apr 2022 23:44:04 -0400
+Subject: [PATCH 112/115] Remove build fingerprint from screenshot EXIF
+
+---
+ .../src/com/android/systemui/screenshot/ImageExporter.java       | 1 -
+ 1 file changed, 1 deletion(-)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/screenshot/ImageExporter.java b/packages/SystemUI/src/com/android/systemui/screenshot/ImageExporter.java
+index 2d6381288b..35a369076a 100644
+--- a/packages/SystemUI/src/com/android/systemui/screenshot/ImageExporter.java
++++ b/packages/SystemUI/src/com/android/systemui/screenshot/ImageExporter.java
+@@ -584,7 +584,6 @@ public class ImageExporter {
+             ZonedDateTime captureTime) {
+         exif.setAttribute(ExifInterface.TAG_IMAGE_UNIQUE_ID, uniqueId.toString());
+ 
+-        exif.setAttribute(ExifInterface.TAG_SOFTWARE, "Android " + Build.DISPLAY);
+         exif.setAttribute(ExifInterface.TAG_IMAGE_WIDTH, Integer.toString(width));
+         exif.setAttribute(ExifInterface.TAG_IMAGE_LENGTH, Integer.toString(height));
+ 
+-- 
+2.43.0
+

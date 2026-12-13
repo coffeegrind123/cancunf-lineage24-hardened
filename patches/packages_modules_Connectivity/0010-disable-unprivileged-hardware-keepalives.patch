@@ -1,0 +1,148 @@
+From 8420decd2a765c7febd21eccaa0cca0e86272599 Mon Sep 17 00:00:00 2001
+From: liamsmith827 <liamsmith827@proton.me>
+Date: Sat, 26 Sep 2026 01:09:31 +0000
+Subject: [PATCH] disable unprivileged hardware keepalives
+
+Hardware keepalives were originally gated behind
+PACKET_KEEPALIVE_OFFLOAD, but at some point NAT-T hardware keepalives
+became unprivileged. These keepalives bypass lockdown VPNs, so have been
+removed. Coordinating the keepalive offload with the current VPN
+settings was decided to be not worthwhile due to the required effort and
+risk. This functionality is not widely used and can be unavailable in
+practice due to hardware restrictions.
+---
+ .../res/values/config.xml                     |  6 ---
+ .../server/connectivity/KeepaliveTracker.java | 42 ++-----------------
+ .../net/cts/ConnectivityManagerTest.java      | 18 +-------
+ 3 files changed, 4 insertions(+), 62 deletions(-)
+
+diff --git a/service/ServiceConnectivityResources/res/values/config.xml b/service/ServiceConnectivityResources/res/values/config.xml
+index 923518cadc..734ef515b9 100644
+--- a/service/ServiceConnectivityResources/res/values/config.xml
++++ b/service/ServiceConnectivityResources/res/values/config.xml
+@@ -62,12 +62,6 @@
+         <item>1,3</item>
+     </string-array>
+ 
+-    <!-- Reserved privileged keepalive slots per transport. -->
+-    <integer translatable="false" name="config_reservedPrivilegedKeepaliveSlots">2</integer>
+-
+-    <!-- Allowed unprivileged keepalive slots per uid. -->
+-    <integer translatable="false" name="config_allowedUnprivilegedKeepalivePerUid">2</integer>
+-
+     <!-- Default value for ConnectivityManager.getMultipathPreference() on metered networks. Actual
+          device behaviour is controlled by the metered multipath preference in
+          ConnectivitySettingsManager. This is the default value of that setting. -->
+diff --git a/service/src/com/android/server/connectivity/KeepaliveTracker.java b/service/src/com/android/server/connectivity/KeepaliveTracker.java
+index 488ca7f1ec..4fee38ca05 100644
+--- a/service/src/com/android/server/connectivity/KeepaliveTracker.java
++++ b/service/src/com/android/server/connectivity/KeepaliveTracker.java
+@@ -107,13 +107,6 @@ public class KeepaliveTracker {
+     @NonNull
+     private final int[] mSupportedKeepalives;
+ 
+-    // Reserved privileged keepalive slots per transport. Caller's permission will be enforced if
+-    // the number of remaining keepalive slots is less than or equal to the threshold.
+-    private final int mReservedPrivilegedSlots;
+-
+-    // Allowed unprivileged keepalive slots per uid. Caller's permission will be enforced if
+-    // the number of remaining keepalive slots is less than or equal to the threshold.
+-    private final int mAllowedUnprivilegedSlotsForUid;
+     private final Dependencies mDependencies;
+     public KeepaliveTracker(Context context, Handler handler) {
+         this(context, handler, new TcpKeepaliveController(handler), new Dependencies());
+@@ -127,12 +120,6 @@ public class KeepaliveTracker {
+         mDependencies = deps;
+ 
+         mSupportedKeepalives = mDependencies.getSupportedKeepalives(mContext);
+-
+-        final ConnectivityResources res = mDependencies.createConnectivityResources(mContext);
+-        mReservedPrivilegedSlots = res.get().getInteger(
+-                R.integer.config_reservedPrivilegedKeepaliveSlots);
+-        mAllowedUnprivilegedSlotsForUid = res.get().getInteger(
+-                R.integer.config_allowedUnprivilegedKeepalivePerUid);
+     }
+ 
+     /**
+@@ -336,30 +323,9 @@ public class KeepaliveTracker {
+ 
+             if (mPrivileged) return SUCCESS;
+ 
+-            final int supported = KeepaliveUtils.getSupportedKeepalivesForNetworkCapabilities(
+-                    mSupportedKeepalives, mNai.networkCapabilities);
+-
+-            int takenUnprivilegedSlots = 0;
+-            for (final KeepaliveInfo ki : networkKeepalives.values()) {
+-                if (!ki.mPrivileged) ++takenUnprivilegedSlots;
+-            }
+-            if (takenUnprivilegedSlots > supported - mReservedPrivilegedSlots) {
+-                return ERROR_INSUFFICIENT_RESOURCES;
+-            }
+-
+-            // Count unprivileged keepalives for the same uid across networks.
+-            int unprivilegedCountSameUid = 0;
+-            for (final HashMap<Integer, KeepaliveInfo> kaForNetwork : mKeepalives.values()) {
+-                for (final KeepaliveInfo ki : kaForNetwork.values()) {
+-                    if (ki.mUid == mUid) {
+-                        unprivilegedCountSameUid++;
+-                    }
+-                }
+-            }
+-            if (unprivilegedCountSameUid > mAllowedUnprivilegedSlotsForUid) {
+-                return ERROR_INSUFFICIENT_RESOURCES;
+-            }
+-            return SUCCESS;
++            // Apps should always gracefully handle this error because it could easily occur even if
++            // unprivileged keepalives were allowed.
++            return ERROR_INSUFFICIENT_RESOURCES;
+         }
+ 
+         private int checkLimit() {
+@@ -948,8 +914,6 @@ public class KeepaliveTracker {
+      */
+     public void dump(IndentingPrintWriter pw) {
+         pw.println("Supported Socket keepalives: " + Arrays.toString(mSupportedKeepalives));
+-        pw.println("Reserved Privileged keepalives: " + mReservedPrivilegedSlots);
+-        pw.println("Allowed Unprivileged keepalives per uid: " + mAllowedUnprivilegedSlotsForUid);
+         pw.println("Socket keepalives:");
+         pw.increaseIndent();
+         for (NetworkAgentInfo nai : mKeepalives.keySet()) {
+diff --git a/tests/cts/net/src/android/net/cts/ConnectivityManagerTest.java b/tests/cts/net/src/android/net/cts/ConnectivityManagerTest.java
+index 8928a1028c..d188e857bd 100644
+--- a/tests/cts/net/src/android/net/cts/ConnectivityManagerTest.java
++++ b/tests/cts/net/src/android/net/cts/ConnectivityManagerTest.java
+@@ -342,10 +342,6 @@ public class ConnectivityManagerTest {
+             "network_metered_multipath_preference";
+     private static final String NETWORK_METERED_MULTIPATH_PREFERENCE_RES_NAME =
+             "config_networkMeteredMultipathPreference";
+-    private static final String KEEPALIVE_ALLOWED_UNPRIVILEGED_RES_NAME =
+-            "config_allowedUnprivilegedKeepalivePerUid";
+-    private static final String KEEPALIVE_RESERVED_PER_SLOT_RES_NAME =
+-            "config_reservedPrivilegedKeepaliveSlots";
+     private static final String TEST_RESTRICTED_NW_IFACE_NAME = "test-restricted-nw";
+ 
+     private static final LinkAddress TEST_LINKADDR = new LinkAddress(
+@@ -2218,19 +2214,7 @@ public class ConnectivityManagerTest {
+         final InetAddress srcAddr = getFirstV4Address(network);
+         assumeTrue("This test requires native IPv4", srcAddr != null);
+ 
+-        // Resource ID might be shifted on devices that compiled with different symbols.
+-        // Thus, resolve ID at runtime is needed.
+-        final int allowedUnprivilegedPerUid =
+-                getIntResourceForName(KEEPALIVE_ALLOWED_UNPRIVILEGED_RES_NAME);
+-        final int reservedPrivilegedSlots =
+-                getIntResourceForName(KEEPALIVE_RESERVED_PER_SLOT_RES_NAME);
+-        // Verifies that unprivileged request per uid cannot exceed the limit customized in the
+-        // resource. Currently, unprivileged keepalive slots are limited to Nat-T only, this test
+-        // does not apply to TCP.
+-        assertGreaterOrEqual(supported, reservedPrivilegedSlots);
+-        assertGreaterOrEqual(supported, allowedUnprivilegedPerUid);
+-        final int expectedUnprivileged =
+-                Math.min(allowedUnprivilegedPerUid, supported - reservedPrivilegedSlots);
++        final int expectedUnprivileged = 0;
+         assertEquals(expectedUnprivileged,
+                 createConcurrentSocketKeepalives(network, srcAddr, supported + 1, 0));
+     }
+-- 
+2.43.0
+
