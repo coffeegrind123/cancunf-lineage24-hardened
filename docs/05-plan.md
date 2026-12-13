@@ -92,7 +92,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 4. **Kernel mitigations set at boot** (`system/core` `9c80b632e`, `3e94915ce`, `d77429885`; sepolicy `70e70a99e`): `protected_symlinks`/`hardlinks`, `protected_fifos`/`regular`, tighter mount permissions. **Done (build 60)**, see [B4](#b4-kernel-mitigations-set-at-boot-2026-12-12-build-60) below.
 5. **SELinux:** no `execmem` for the zygote (`f54b2a7ff`), no `system_server_startup` domain (`964dea0a3`). **`f54b2a7ff` done (build 61); `964dea0a3` blocked while ART JIT is on**, see [B5](#b5-selinux-no-execmem-for-the-zygotes-2026-12-13-build-61) below.
 6. **Package and install policy:** no instant apps (`95c91062dd`, `fd7b6f613f`, `4da0677884`), no APEX installs on user builds (`08bf41150e`), no adoptable storage (`f2da58ac5d`, vold `f51adc0`), fs-verity and boot-time checks for system package updates (`4c1074e998`, `52a602f010`, `a0f5e8629f`, `b2694253a3`), no pre-approved PackageInstaller sessions (`9533d6788f`), app visibility filtering can't be turned off (`74da4841bc`), the install confirmation can't be dismissed by a tap outside (`53f67148b8`). **Done (build 62)**, see [B6](#b6-package-and-install-policy-2026-12-13-build-62) below.
-7. **Users and lock screen:** user IDs never recycled (`e26ffb9c81`), no "add users when locked" (`50e29c78c2`), biometric lockouts permanent until the PIN (`d5fa5efe26`, `4d07ea5dbe`), maximum password length 128 (`e0db6b0e3c`), secrets hidden on the lock screen by default (`3dcd551918`, `95bab9ddc6`), garbage collection after locking (`39b7f08b53`).
+7. **Users and lock screen:** user IDs never recycled (`e26ffb9c81`), no "add users when locked" (`50e29c78c2`), biometric lockouts permanent until the PIN (`d5fa5efe26`, `4d07ea5dbe`), maximum password length 128 (`e0db6b0e3c`), secrets hidden on the lock screen by default (`95bab9ddc6`), garbage collection after locking (`39b7f08b53`). **Done (build 63)**, see [B7](#b7-users-and-lock-screen-2026-12-13-build-63) below. (This list first also cited `3dcd551918` for the lock screen; that commit is a Vanadium package workaround and isn't part of this item.)
 8. **Privacy defaults:** `Build.SERIAL` always `UNKNOWN` (`1f613a1092`), no build fingerprint in screenshot EXIF (`fd4e55e418`), no IMSI or phone number to SUPL servers (`bd75ca83e6`), no automatic location grant to browsers (`a29a80b980`, Permission `638eea6b0`), no DHCP hostname by default (Wifi `7ffb1ae38a`), no unprivileged hardware keepalives (`8bb84f6b32`, Connectivity `6ab5be47d4`).
 9. **Dialog and caller checks:** delayed Allow buttons in the USB debugging, runtime permission and device admin dialogs (`f9fc573b18`, Permission `f51d118d6`, Settings `a417bd02356`), custom activity animations restricted for third-party apps (`a5e27aed8f`), camera extensions must be a system app (`966ef49ff8`), telephony ignores non-system service packages (`659dca558c`, `830a7630a5`, `0b6797b4f0`, `e9c6f7e5fc`), `persist.adb.tls_server.enable` not persistent (`9ccf5708b`).
 
@@ -435,6 +435,48 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
   Two notes on the method: a plain `device_config put` doesn't survive a reboot on this build (`device_config override` does), and the filter results are cached per app, so only a reboot shows the flag's effect on what an app sees.
 - **On the phone:** booted first time (slot `_a`); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened; lockdown `[confidentiality]`; GmsCompat running. One tombstone at first boot: `mediaswcodec` SIGSEGV in `H2C2ComponentStore::querySupportedValues_sm`, the same signature as tombstones 09, 17 and 21 on builds 49-53, so it predates this work (open item); the service restarted.
 - Build note: the first attempt at `JOBS=6` was stopped by the VM guard at 64% (`services.impl` jarjar and two R8 runs); `JOBS=3` finished in 35 min.
+
+### B7: users and lock screen (2026-12-13, build 63)
+
+**Status: done (build 63, `1797154203`).**
+
+- **Patches** (all checked absent by content first; both projects replay cleanly from the manifest base):
+
+  | Patch | GrapheneOS commit | Change |
+  |---|---|---|
+  | `frameworks_base` 0102 | `e26ffb9c81` | when user IDs run out, creating a user fails ("Recycling user IDs is not allowed!") instead of reusing a deleted user's ID |
+  | `frameworks_base` 0103 | `50e29c78c2` | `add_users_when_locked` is `@Protected(immutableValue = "0")` |
+  | `frameworks_base` 0104 | `fd4a9c22cf` | SystemUI: that setting also gates adding a guest from the lock screen (a companion of `50e29c78c2`) |
+  | `frameworks_base` 0105 | `d5fa5efe26` | AIDL biometrics: a timed lockout is upgraded to a permanent one (cleared only by the PIN, password or pattern), and the HAL can't clear lockouts (`onLockoutCleared` ignored) |
+  | `frameworks_base` 0106 | `4d07ea5dbe` | HIDL fingerprint, the path this phone uses: permanent lockout after 5 failed attempts, not 20 |
+  | `frameworks_base` 0107 | `e0db6b0e3c`, **adapted** | maximum password length 128. LineageOS had already raised it to 64, so the patch didn't apply; the same value is set by hand, GrapheneOS authorship kept |
+  | `frameworks_base` 0108 | `95bab9ddc6` | new users get `lock_screen_allow_private_notifications` 0: notification contents hidden on the lock screen by default |
+  | `frameworks_base` 0109 | `39b7f08b53`, conflict resolved | an explicit full GC in system_server and SystemUI when the keyguard shows, so freed secrets don't linger in the heap. GrapheneOS's context has its auto-reboot hook there (not ported, list C); only the GC block is kept |
+  | `frameworks_base` 0110 | **ours** | user IDs are never reused, across reboots too (below) |
+  | `packages_apps_Settings` 0016 | `709596e437a` | the "Add users from lock screen" toggle is gone (its controller returns `UNSUPPORTED_ON_DEVICE`) |
+
+- **What differs here from GrapheneOS:**
+  - **0110, user IDs reused after a reboot:** measured on build 62: create a user (ID 10), remove it, reboot, create another: it gets **ID 10 again**. `e26ffb9c81` only changes what happens when IDs run out; the IDs of removed users are remembered in memory only (`mRemovingUserIds`), so a reboot forgets them. GrapheneOS has the same gap. 0110 keeps a high-water mark, `nextUserId`, in `userlist.xml` and allocates only above it. A list written before 0110 has no `nextUserId`; there `nextSerialNumber` is the floor, since every user ever created took one serial number and IDs count up from 10 (17 on this phone). With 0102, the device can create about 21,000 users in its lifetime, then creating one fails.
+  - The lockout changes can't be triggered on this phone as it is set up (no fingerprints enrolled, no screen lock), so they are proven in the compiled code only.
+- **Proof:** `lineage-build/port/b7check.sh phone|userid|code TAG` plus `b7check-settings.sh` (Settings bytecode). Build 62 is the control (`b7check-b62-*.txt`; `b7check-b63-*.txt`, `b7check-settings-b62-b63.txt`):
+
+  | | Build 62 | Build 63 |
+  |---|---|---|
+  | `settings put global add_users_when_locked 1` (as root) | read back 1 | `SecurityException: root is not allowed to access protected setting`; reads 0 |
+  | a new user's `lock_screen_allow_private_notifications` | 1 | 0 (the owner's stays 1) |
+  | password of 65 / 128 / 129 characters | refused / refused / refused (max 64) | set / set / refused (max 128) |
+  | explicit GCs right after locking, system_server / SystemUI | 0 / 0 | 2 / 2 |
+  | create, remove, reboot, create: the new user's ID | 10, a **reused** ID | 20, new; `userlist.xml` has `nextUserId="21"` afterwards |
+  | HIDL fingerprint `getLockoutModeForUser` constants | `0x14` (20) and `0x5` | `0x5` only |
+  | `d5fa5efe26` code (`Upgrading to a permanent lockout`, `ignoring ISessionCallback::onLockoutCleared`) | absent | present |
+  | `Recycling user IDs is not allowed!`; `nextUserId` | absent | present |
+  | `DevicePolicyManager.getPasswordMaximumLength` | `0x40` | `0x80` |
+  | `runFinalization` in `KeyguardServiceDelegate.onShowingStateChanged`; in SystemUI | 0; 2 | 1; 3 |
+  | Settings `AddUserWhenLockedPreferenceController.getAvailabilityStatus` | checks config, admin and restrictions | returns 3 (`UNSUPPORTED_ON_DEVICE`) |
+
+  The GC test turns on a swipe keyguard for a moment and turns the lock screen off again; the owner still has no screen lock afterwards.
+- **On the phone:** booted first time (slot `_b`, about 30 s to `boot_completed`); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened; GmsCompat running; no new tombstones.
+- Build note: the SystemUI (Kotlin) changes made this a heavy build. The first attempt at `MEM=10g JOBS=1` was stopped by the VM guard at 75 min when another project's container grew to 3.7 GB; `MEM=8g JOBS=1` finished in 2 h 20 min.
 
 ## Banking
 
