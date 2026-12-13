@@ -91,7 +91,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 3. **bionic, no `brk`/`sbrk`** (`6eba97552`): stubs that fail. Check vendor binaries first. **Done (build 59)**, see [B3](#b3-bionic-no-brksbrk-2026-12-12-build-59) below.
 4. **Kernel mitigations set at boot** (`system/core` `9c80b632e`, `3e94915ce`, `d77429885`; sepolicy `70e70a99e`): `protected_symlinks`/`hardlinks`, `protected_fifos`/`regular`, tighter mount permissions. **Done (build 60)**, see [B4](#b4-kernel-mitigations-set-at-boot-2026-12-12-build-60) below.
 5. **SELinux:** no `execmem` for the zygote (`f54b2a7ff`), no `system_server_startup` domain (`964dea0a3`). **`f54b2a7ff` done (build 61); `964dea0a3` blocked while ART JIT is on**, see [B5](#b5-selinux-no-execmem-for-the-zygotes-2026-12-13-build-61) below.
-6. **Package and install policy:** no instant apps (`95c91062dd`, `fd7b6f613f`, `4da0677884`), no APEX installs on user builds (`08bf41150e`), no adoptable storage (`f2da58ac5d`, vold `f51adc0`), fs-verity and boot-time checks for system package updates (`4c1074e998`, `52a602f010`, `a0f5e8629f`, `b2694253a3`), no pre-approved PackageInstaller sessions (`9533d6788f`), app visibility filtering can't be turned off (`74da4841bc`), the install confirmation can't be dismissed by a tap outside (`53f67148b8`).
+6. **Package and install policy:** no instant apps (`95c91062dd`, `fd7b6f613f`, `4da0677884`), no APEX installs on user builds (`08bf41150e`), no adoptable storage (`f2da58ac5d`, vold `f51adc0`), fs-verity and boot-time checks for system package updates (`4c1074e998`, `52a602f010`, `a0f5e8629f`, `b2694253a3`), no pre-approved PackageInstaller sessions (`9533d6788f`), app visibility filtering can't be turned off (`74da4841bc`), the install confirmation can't be dismissed by a tap outside (`53f67148b8`). **Done (build 62)**, see [B6](#b6-package-and-install-policy-2026-12-13-build-62) below.
 7. **Users and lock screen:** user IDs never recycled (`e26ffb9c81`), no "add users when locked" (`50e29c78c2`), biometric lockouts permanent until the PIN (`d5fa5efe26`, `4d07ea5dbe`), maximum password length 128 (`e0db6b0e3c`), secrets hidden on the lock screen by default (`3dcd551918`, `95bab9ddc6`), garbage collection after locking (`39b7f08b53`).
 8. **Privacy defaults:** `Build.SERIAL` always `UNKNOWN` (`1f613a1092`), no build fingerprint in screenshot EXIF (`fd4e55e418`), no IMSI or phone number to SUPL servers (`bd75ca83e6`), no automatic location grant to browsers (`a29a80b980`, Permission `638eea6b0`), no DHCP hostname by default (Wifi `7ffb1ae38a`), no unprivileged hardware keepalives (`8bb84f6b32`, Connectivity `6ab5be47d4`).
 9. **Dialog and caller checks:** delayed Allow buttons in the USB debugging, runtime permission and device admin dialogs (`f9fc573b18`, Permission `f51d118d6`, Settings `a417bd02356`), custom activity animations restricted for third-party apps (`a5e27aed8f`), camera extensions must be a system app (`966ef49ff8`), telephony ignores non-system service packages (`659dca558c`, `830a7630a5`, `0b6797b4f0`, `e9c6f7e5fc`), `persist.adb.tls_server.enable` not persistent (`9ccf5708b`).
@@ -390,6 +390,51 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 
 - **`964dea0a3` (no `system_server_startup` domain) can't be ported on its own.** Zygote forks `system_server` into `system_server_startup`, ART's post-fork hook creates system_server's private JIT region there (`JitCodeCache::PostForkChildAction`, the memfd `r-x` view mapped at once "to catch any SELinux permission problems early"), and only then does `setcon` move it to `system_server`, which has neverallows on `execmem` and `memfd_file execute`. Without the startup domain the mapping is refused, `Initialize` returns false and ART aborts with `LOG(FATAL) "Could not create private region after zygote fork"`: `system_server` would crash on every boot. Build 60 shows the region (`r-xs memfd:jit-cache` in `system_server`). GrapheneOS can drop the domain because it turns the JIT off (build `5672822155`, `dalvik.vm.usejit=false`, plus ART `97b9f0b7e0`, `544fee9b5b`, `51c08d8fd7`, `741eacd8bc`, `b1a63cc68e`, `00b5d21ab1`, `7be9bb2105`, `2c1741d06b`, `00f0ae3c98` and frameworks_base `4451ddbc93`, `56069b0259`, `8460b94940` for compiler filters and background dexopt). Open decision for the owner: port that JIT-off series and then `964dea0a3`, keep JIT, or turn the JIT off for `system_server` alone.
 - **On the phone:** booted first time (slot `_b`, 51 s); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened; no new tombstones; lockdown `[confidentiality]`; GmsCompat running.
+
+### B6: package and install policy (2026-12-13, build 62)
+
+**Status: done (build 62, `1797132276`).**
+
+- **Patches** (all 13 checked absent by content first; both projects replay cleanly from the manifest base):
+
+  | Patch | GrapheneOS commit | Change |
+  |---|---|---|
+  | `frameworks_base` 0090 | `95c91062dd` | `enable_ephemeral_feature` and `instant_apps_enabled` are `@Protected(immutableValue = "0")` |
+  | `frameworks_base` 0091 | `fd7b6f613f` | `INSTALL_INSTANT_APP` refused for every caller, the shell and system included |
+  | `frameworks_base` 0092 | `4da0677884` | `HIDE_EPHEMERAL_APIS = true`: most of PackageManagerService's instant-app code is off |
+  | `frameworks_base` 0093 | `08bf41150e` | APEX install sessions refused on `user` builds |
+  | `frameworks_base` 0094, `system_vold` 0001 | `f2da58ac5d`, vold `f51adc0` | no adoptable storage: vold never marks a disk adoptable, `DiskInfo.isAdoptable()` is false, `ro.storage_manager`'s `force_on` is gone |
+  | `frameworks_base` 0095 | `52a602f010` | at every boot, a system app update in `/data` must have fs-verity, a higher versionCode than the image's, and a signature the image's package accepts; otherwise it is deleted (`PackageVerityExt`) |
+  | `frameworks_base` 0096 | `4c1074e998` | installing a system app update needs fs-verity on every APK |
+  | `frameworks_base` 0097 | `a0f5e8629f` | ... and a versionCode other than the image's (many system apps keep their SDK-level versionCode across minor OS updates, so an old copy could replace a fixed one) |
+  | `frameworks_base` 0098 | `b2694253a3` | only the first-party app source or the shell (uid 2000) may update a system app |
+  | `frameworks_base` 0099 | `9533d6788f` | `config_isPreApprovalRequestAvailable` false: no `requestUserPreapproval()` |
+  | `frameworks_base` 0100 | `74da4841bc` | package visibility filtering ignores `package_manager_service/package_query_filtering_enabled` |
+  | `frameworks_base` 0101 | `53f67148b8` | the install confirmation dialog isn't cancelled by a tap outside it |
+
+  `system_vold` is a new project in `apply-patches.sh`. Nothing else in the tree uses `FLAG_ADOPTABLE` or `kAdoptable` (the patches remove both). The SD slot is `encryptable=userdata` in our fstab, so adoptable storage was really on.
+- **What differs here from GrapheneOS:**
+  - `08bf41150e` checks `Build.IS_USER`; this ROM is `userdebug`, so it is in the image (strings in `services.jar`) but has no effect.
+  - The first-party app source is `app.grapheneos.apps` (`config_first_party_app_source_package_name`, from our GmsCompat port), which this ROM doesn't ship. So only the shell can update a system app, and through the shell the APK still needs fs-verity, which a session only sets up when the installer supplies a v4 `.idsig`. In practice system apps change only with OTAs. `adb root` installs run as uid 0, not the shell, and are refused as an unknown source.
+  - GrapheneOS's debug-build escape hatches (`persist.disable_install_time_fsverity_check`, `persist.disable_same_versionCode_sys_pkg_update_check`, `persist.disable_boot_time_fsverity_check`, `persist.allow_unknown_system_app_updates`) need `Build.IS_DEBUGGABLE`, and this build has `ro.debuggable=0`, so they are inert: setting one changed nothing.
+- **Proof:** `lineage-build/port/b6check.sh TAG [keep|visreboot]` with a test app (`port/b6check/`, built by `b6check/build.sh`: `org.cancunf.b6check`, targetSdk 34, `REQUEST_INSTALL_PACKAGES`, which installs through its own PackageInstaller session, asks for pre-approval, counts visible packages and shows the install confirmation; plus a code-less `b6dummy`). The system app used is the phone's own `/product/app/Jelly/Jelly.apk`: same signature and versionCode as the installed one, which is exactly what a downgrade to an older same-versionCode copy looks like. Build 61 is the control (`b6check-b61.txt`, `b6check-b61-visreboot.txt`; `b6check-b62*.txt`):
+
+  | | Build 61 | Build 62 |
+  |---|---|---|
+  | `settings put` the two instant-app settings to 1 | read back 1 | read back 0 |
+  | `pm install --instant b6dummy` | `Success` | `SecurityException: Installing instant apps is forbidden` |
+  | `sm has-adoptable`; adoptable disks | true; `disk:179,0` (SD) | false; none |
+  | Jelly update through an app's session | `PENDING_USER_ACTION` (would install after one tap) | `INSTALL_FAILED_SESSION_INVALID: System app updates from unknown sources are blocked` |
+  | Jelly update with `pm install` as root | `Success` (now in `/data/app`) | refused, unknown source |
+  | ... as uid 2000 (the shell) | (as root) | `APK doesn't have fs-verity` |
+  | that build 61 update at build 62's first boot | | `Deleting invalid package ... versionCode of system image package (37) is >= versionCode of system package update (37)`; Jelly back on `/product` |
+  | `requestUserPreapproval()` | `PENDING_USER_ACTION` | `-129: Request user pre-approval is currently not available` |
+  | packages the test app sees: filtering on / `package_query_filtering_enabled` overridden to false and rebooted | 101 / **206** (of 206) | 101 / **101** |
+  | tap outside the install confirmation | dismissed (launcher on top) | still showing (`InstallLaunch` on top) |
+
+  Two notes on the method: a plain `device_config put` doesn't survive a reboot on this build (`device_config override` does), and the filter results are cached per app, so only a reboot shows the flag's effect on what an app sees.
+- **On the phone:** booted first time (slot `_a`); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened; lockdown `[confidentiality]`; GmsCompat running. One tombstone at first boot: `mediaswcodec` SIGSEGV in `H2C2ComponentStore::querySupportedValues_sm`, the same signature as tombstones 09, 17 and 21 on builds 49-53, so it predates this work (open item); the service restarted.
+- Build note: the first attempt at `JOBS=6` was stopped by the VM guard at 64% (`services.impl` jarjar and two R8 runs); `JOBS=3` finished in 35 min.
 
 ## Banking
 
