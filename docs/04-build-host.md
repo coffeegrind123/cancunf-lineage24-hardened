@@ -121,6 +121,14 @@ Later patches fix what the first installs found on the phone, or add features:
 | frameworks/base 0080 | phase 3 A1: the window manager PID/UID fix (GrapheneOS `ef402132a8`) ([05-plan.md](05-plan.md#a1-2026-12-06-window-manager-piduid-mixup)) |
 | frameworks/base 0081 | `system_server` aborted at boot about one boot in 15 on contradictory video codec limits; the parse is now caught per codec and logged ([05-plan.md](05-plan.md#boot-time-codec-abort-2026-12-06-fixed-in-build-53)) |
 | frameworks/base 0082, netd 0001-0003, Connectivity 0005-0009 | phase 3: GrapheneOS's VPN lockdown leak fixes (build 54); `system/netd` joined `apply-patches.sh` for these ([05-plan.md](05-plan.md#vpn-lockdown-leaks-2026-12-06-build-54)) |
+| frameworks/base 0083-0089, adb 0001, ContactsProvider 0001 | phase 3: GrapheneOS's fixes of upstream bugs (build 55) ([05-plan.md](05-plan.md#grapheneos-fixes-of-upstream-bugs-2026-12-07-build-55)) |
+| bionic 0002-0007 | phase 3 B1: thread stack and TLS layout (build 57) ([05-plan.md](05-plan.md#b1-bionic-stack-and-thread-layout-2026-12-07-build-57)) |
+| bionic 0008-0015, abi-dumps_vndk 0001 | phase 3 B2: libc internals (build 58); the ABI dump follows bionic's changed headers ([05-plan.md](05-plan.md#b2-bionic-libc-internals-2026-12-08-build-58)) |
+| bionic 0016 | phase 3 B3: `brk`/`sbrk` always fail (build 59) ([05-plan.md](05-plan.md#b3-bionic-no-brksbrk-2026-12-12-build-59)) |
+| system/core 0001-0003, sepolicy 0002 | phase 3 B4: `fs.protected_*` and `nosuid,nodev,noexec` on `/proc` and `/sys` (build 60) ([05-plan.md](05-plan.md#b4-kernel-mitigations-set-at-boot-2026-12-12-build-60)) |
+| sepolicy 0003 | phase 3 B5: no `execmem` for the zygotes (build 61) ([05-plan.md](05-plan.md#b5-selinux-no-execmem-for-the-zygotes-2026-12-13-build-61)) |
+| frameworks/base 0090-0101, vold 0001 | phase 3 B6: package and install policy (build 62); `system/vold` joined `apply-patches.sh` for these ([05-plan.md](05-plan.md#b6-package-and-install-policy-2026-12-13-build-62)) |
+| frameworks/base 0102-0110, Settings 0016 | phase 3 B7: users and lock screen (build 63); 0110 is ours, not GrapheneOS's ([05-plan.md](05-plan.md#b7-users-and-lock-screen-2026-12-13-build-63)) |
 | GmsCompat port | phase 2: about 100 GrapheneOS commits in 22 projects plus the GmsCompat, LogViewer and config apps, then GrapheneOS's location stack (NetworkLocation, SUPL/PSDS/geocoder settings, Wi-Fi scan access) ([06-gmscompat-port.md](06-gmscompat-port.md)) |
 
 Binary edits to vendor blobs (renames, `patchelf`) are not stored as patches, because this repo carries no proprietary files. `apply-patches.sh` performs them after the vendor patches, matching what `extract-files.py` would now produce. `BRANCH=<name>` lets a scratch worktree verify the series without moving the live branch: the whole series reproduces the built trees byte for byte.

@@ -53,6 +53,14 @@ Every external source used so far, grouped by topic.
   - [sepolicy](https://github.com/GrapheneOS/platform_system_sepolicy/tree/17)
   - [Permission](https://github.com/GrapheneOS/platform_packages_modules_Permission/tree/17)
   - [native](https://github.com/GrapheneOS/platform_frameworks_native/tree/17)
+- Repos ported from in phase 3 (branch `17`; the full 32-repo survey is [`build/graphene-survey.sh`](build/graphene-survey.sh)):
+  - [system_core](https://github.com/GrapheneOS/platform_system_core/tree/17)
+  - [system_netd](https://github.com/GrapheneOS/platform_system_netd/tree/17)
+  - [system_vold](https://github.com/GrapheneOS/platform_system_vold/tree/17)
+  - [Connectivity](https://github.com/GrapheneOS/platform_packages_modules_Connectivity/tree/17)
+  - [Wifi](https://github.com/GrapheneOS/platform_packages_modules_Wifi/tree/17)
+  - [adb](https://github.com/GrapheneOS/platform_packages_modules_adb/tree/17)
+  - [ContactsProvider](https://github.com/GrapheneOS/platform_packages_providers_ContactsProvider/tree/17)
 
 ## Stock firmware
 

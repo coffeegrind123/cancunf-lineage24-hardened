@@ -45,6 +45,7 @@ build/                               Dockerfile, local manifest, sync, survey an
 build/ensure-volume.sh               points the lineage-build Docker volume at the build disk (run first)
 build/kernel.sh, Dockerfile.kernel   our kernel: capped build, then a package with a symbol-closure check
 build/zram.sh                        compressed RAM swap for the VM, which Android 17's analysis needs
+build/cachedrop.sh                   drops the VM page cache during a build when free memory runs low
 build/keys.sh, build/sign.sh         release keys (on the build disk only) and release signing
 build/soong-prune.py                 generates the device's Soong prune list
 build/debug-sign.sh                  signed DEBUG OTA: the build plus an overlay of extra files
