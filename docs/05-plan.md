@@ -25,7 +25,7 @@ LineageOS 24.0 (Android 17) built for `cancunf`, with:
 | What | Where |
 |---|---|
 | LineageOS | `LineageOS/android` `lineage-24.0`, on top of AOSP `android-17.0.0_r1` |
-| Kernel | our build of DragonHeart (fork [kernel_motorola_cancunf](https://github.com/coffeegrind123/kernel_motorola_cancunf)), as prebuilts in our fork of YAAP's `device_motorola_cancunf-kernel`, branch `cancunf-lineage24` ([08-kernel.md](08-kernel.md)) |
+| Kernel | our build of DragonHeart ([kernel_motorola_cancunf](https://github.com/coffeegrind123/kernel_motorola_cancunf)), as prebuilts in our [`device_motorola_cancunf-kernel`](https://github.com/coffeegrind123/device_motorola_cancunf-kernel), branch `cancunf-lineage24` ([08-kernel.md](08-kernel.md)) |
 | Device, vendor, motcamera, `hardware/mediatek`, `sepolicy_vndr`, DisplayFeatures | `yaap/*@seventeen` ([manifest](../build/local_manifests/cancunf.xml)) |
 | GmsCompat and hardening | `GrapheneOS/*@17`, also on top of `android-17.0.0_r1` |
 
@@ -93,7 +93,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 5. **SELinux:** no `execmem` for the zygote (`f54b2a7ff`), no `system_server_startup` domain (`964dea0a3`). **`f54b2a7ff` done (build 61); `964dea0a3` blocked while ART JIT is on**, see [B5](#b5-selinux-no-execmem-for-the-zygotes-2026-12-13-build-61) below.
 6. **Package and install policy:** no instant apps (`95c91062dd`, `fd7b6f613f`, `4da0677884`), no APEX installs on user builds (`08bf41150e`), no adoptable storage (`f2da58ac5d`, vold `f51adc0`), fs-verity and boot-time checks for system package updates (`4c1074e998`, `52a602f010`, `a0f5e8629f`, `b2694253a3`), no pre-approved PackageInstaller sessions (`9533d6788f`), app visibility filtering can't be turned off (`74da4841bc`), the install confirmation can't be dismissed by a tap outside (`53f67148b8`). **Done (build 62)**, see [B6](#b6-package-and-install-policy-2026-12-13-build-62) below.
 7. **Users and lock screen:** user IDs never recycled (`e26ffb9c81`), no "add users when locked" (`50e29c78c2`), biometric lockouts permanent until the PIN (`d5fa5efe26`, `4d07ea5dbe`), maximum password length 128 (`e0db6b0e3c`), secrets hidden on the lock screen by default (`95bab9ddc6`), garbage collection after locking (`39b7f08b53`). **Done (build 63)**, see [B7](#b7-users-and-lock-screen-2026-12-13-build-63) below. (This list first also cited `3dcd551918` for the lock screen; that commit is a Vanadium package workaround and isn't part of this item.)
-8. **Privacy defaults:** `Build.SERIAL` always `UNKNOWN` (`1f613a1092`), no build fingerprint in screenshot EXIF (`fd4e55e418`), no IMSI or phone number to SUPL servers (`bd75ca83e6`), no automatic location grant to browsers (`a29a80b980`, Permission `638eea6b0`), no DHCP hostname by default (Wifi `7ffb1ae38a`), no unprivileged hardware keepalives (`8bb84f6b32`, Connectivity `6ab5be47d4`).
+8. **Privacy defaults:** `Build.SERIAL` always `UNKNOWN` (`1f613a1092`), no build fingerprint in screenshot EXIF (`fd4e55e418`), no IMSI or phone number to SUPL servers (`bd75ca83e6`), no automatic location grant to browsers (`a29a80b980`, Permission `638eea6b0`), no DHCP hostname by default (Wifi `7ffb1ae38a`), no unprivileged hardware keepalives (`8bb84f6b32`, Connectivity `6ab5be47d4`). **Done (build 64)**, see [B8](#b8-privacy-defaults-2026-12-13-build-64) below.
 9. **Dialog and caller checks:** delayed Allow buttons in the USB debugging, runtime permission and device admin dialogs (`f9fc573b18`, Permission `f51d118d6`, Settings `a417bd02356`), custom activity animations restricted for third-party apps (`a5e27aed8f`), camera extensions must be a system app (`966ef49ff8`), telephony ignores non-system service packages (`659dca558c`, `830a7630a5`, `0b6797b4f0`, `e9c6f7e5fc`), `persist.adb.tls_server.enable` not persistent (`9ccf5708b`).
 
 **C. Features with a settings screen.** A commit series each (framework, Settings, sepolicy), one per build.
@@ -478,6 +478,42 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 - **On the phone:** booted first time (slot `_b`, about 30 s to `boot_completed`); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened; GmsCompat running; no new tombstones.
 - Build note: the SystemUI (Kotlin) changes made this a heavy build. The first attempt at `MEM=10g JOBS=1` was stopped by the VM guard at 75 min when another project's container grew to 3.7 GB; `MEM=8g JOBS=1` finished in 2 h 20 min.
 
+### B8: privacy defaults (2026-12-13, build 64)
+
+**Status: done (build 64, `1797168603`).**
+
+- **Patches** (all checked absent by content first; every project replays cleanly from the manifest base):
+
+  | Patch | GrapheneOS commit | Change |
+  |---|---|---|
+  | `frameworks_base` 0111 | `1f613a1092` | ActivityManager hands every app `Build.UNKNOWN` as the serial when it starts, in place of the real one |
+  | `frameworks_base` 0112 | `fd4e55e418` | screenshots carry no `Software: Android <build>` EXIF tag |
+  | `frameworks_base` 0113, `packages_modules_Permission` 0003 | `a29a80b980`, `638eea6b0` | the system browser no longer gets location automatically, neither from the default grants nor from the browser role |
+  | `frameworks_base` 0114, `packages_modules_Connectivity` 0010 | `8bb84f6b32`, `6ab5be47d4` | no hardware keepalive slots for unprivileged apps (nothing else in the tree uses those resources; checked with `git grep`) |
+  | `frameworks_base` 0115 | `bd75ca83e6`, conflict resolved | the SUPL (assisted GPS) server never gets the IMSI or the phone number, emergencies included |
+  | `packages_modules_Wifi` 0005 | `7ffb1ae38a` | "send DHCP hostname" is off by default. The saved setting is renamed `SendDhcpHostname2`, so networks saved earlier with the old default (`true`) stop sending it too |
+
+- **What differs here from GrapheneOS:**
+  - **0115:** AOSP 17 already withholds the IMSI and phone number from SUPL except during an emergency, so the old patch conflicted. GrapheneOS's current `17` method is a one-liner that never sends them; ours is now exactly that method.
+  - **Why 0111 matters on Android 17:** `Build.SERIAL` is already a constant `unknown`, and `ActivityThread` no longer copies the value ActivityManager sends. But that value is still the real serial, delivered into every app targeting SDK 27 or lower (`ActivityThread.mBoundApplication.buildSerial`), where reflection reads it under the default hidden-API policy with no permission. Measured on build 63: it equals `ro.serialno`. 0111 stops ActivityManager from sending it.
+- **Proof:** `lineage-build/port/b8check.sh phone|dhcp|code TAG`, with a test app targeting SDK 27 (`port/b8check/`). Build 63 is the control (`b8check-b63-*.txt`; `b8check-b64-*.txt`):
+
+  | | Build 63 | Build 64 |
+  |---|---|---|
+  | SDK 27 app: `Build.SERIAL` / the serial ActivityManager delivered | `unknown` / **the real serial** | `unknown` / `unknown` |
+  | SDK 27 app: unprivileged NAT-T hardware keepalive on Wi-Fi | started | refused, error -32 (`ERROR_INSUFFICIENT_RESOURCES`) |
+  | `Android <build>` strings in a fresh screenshot | 2 | 0 |
+  | a new user: browser (Jelly) `ACCESS_FINE_LOCATION` | granted, `GRANTED_BY_ROLE` | not granted |
+  | saved home network | `SendDhcpHostname` true | `SendDhcpHostname2` false |
+  | DHCP request after reconnecting (captured with `tcpdump` on the phone) | `Hostname (12)`: `"moto-g54-5G"` | no hostname option |
+  | `GnssLocationProvider.onRequestSetID`: `getSubscriberId` / `getLine1Number` calls | 1 / 1 | 0 / 0 |
+  | `attachApplicationLocked` reads of `sTheRealBuildSerial` | 1 | 0 |
+  | `DefaultPermissionGrantPolicy` browser references | 1 | 0 |
+
+  The DHCP test takes the phone off Wi-Fi for about 40 s; a script on the phone turns wireless debugging back on afterwards.
+- **On the phone:** booted first time (slot `_a`, adb back after 62 s); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on, lockdown `[confidentiality]`); the camera opened; GmsCompat running; no new tombstones. The new test user got ID 23, after build 63's 22: IDs still aren't reused (B7).
+- Build note: SystemUI changed again (0112), so `MEM=8g JOBS=1`: about 4 h, cgroup peak 8 GB, swap peak 17.3 GB.
+
 ## Banking
 
 - Play Integrity spoofing goes **into the framework**, so no root is needed:
@@ -510,7 +546,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
    - Boot-time codec abort in `system_server`: **fixed (build 53)**.
    - The VPN lockdown leaks: **done (build 54)**.
    - GrapheneOS's fixes of upstream bugs (the rest of list A): **done (build 55)**.
-   - List B, one item per build: bionic thread layout (build 57), bionic libc internals (build 58), no `brk`/`sbrk` (build 59), kernel mitigations set at boot (build 60), no `execmem` for the zygotes (build 61), package and install policy (build 62), users and lock screen (build 63): **done**. B5's second commit (`964dea0a3`) waits on the ART JIT decision. B8 (privacy defaults) is next.
+   - List B, one item per build: bionic thread layout (build 57), bionic libc internals (build 58), no `brk`/`sbrk` (build 59), kernel mitigations set at boot (build 60), no `execmem` for the zygotes (build 61), package and install policy (build 62), users and lock screen (build 63), privacy defaults (build 64): **done**. B5's second commit (`964dea0a3`) waits on the ART JIT decision. B9 (dialog and caller checks) is next.
 4. **Integrity support** in the framework.
 5. **Calls and SMS end to end** once a SIM is available.
 6. **On-device coding agent with system access.** Details in the section below.

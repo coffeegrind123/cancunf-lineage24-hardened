@@ -136,7 +136,7 @@ Every external source used so far, grouped by topic.
 
 ## Kernel (phase 9)
 
-- [coffeegrind123/kernel_motorola_cancunf](https://github.com/coffeegrind123/kernel_motorola_cancunf): our fork.
+- [coffeegrind123/kernel_motorola_cancunf](https://github.com/coffeegrind123/kernel_motorola_cancunf): our kernel, DragonHeart's history plus our merges and hardening.
 - [cyberknight777/dragonheart_kernel_motorola_cancunf](https://github.com/cyberknight777/dragonheart_kernel_motorola_cancunf): the base, with MediaTek drivers and `build.config.cancunf`.
 - [coffeegrind123/device_motorola_cancunf-kernel](https://github.com/coffeegrind123/device_motorola_cancunf-kernel/tree/cancunf-lineage24): our kernel prebuilts, branch `cancunf-lineage24`, which the ROM ships.
 - [yaap/device_motorola_cancunf-kernel](https://github.com/yaap/device_motorola_cancunf-kernel/tree/seventeen): YAAP's prebuilts, which the ROM shipped until build 28.

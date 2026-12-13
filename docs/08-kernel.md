@@ -1,6 +1,8 @@
 # Kernel: our own cancunf kernel
 
-**Repo:** [coffeegrind123/kernel_motorola_cancunf](https://github.com/coffeegrind123/kernel_motorola_cancunf), a fork of [cyberknight777/dragonheart_kernel_motorola_cancunf](https://github.com/cyberknight777/dragonheart_kernel_motorola_cancunf), branch `android12-5.10`.
+**Repo:** [coffeegrind123/kernel_motorola_cancunf](https://github.com/coffeegrind123/kernel_motorola_cancunf), branch `android12-5.10`, built on [cyberknight777/dragonheart_kernel_motorola_cancunf](https://github.com/cyberknight777/dragonheart_kernel_motorola_cancunf) with its full history (and Google's and Linux's under it). The prebuilts the ROM ships are in [coffeegrind123/device_motorola_cancunf-kernel](https://github.com/coffeegrind123/device_motorola_cancunf-kernel), branch `cancunf-lineage24`, built on YAAP's repo of the same name.
+
+Both started as GitHub forks and became standalone repos on 2026-12-13, under the same names, with the same history and commit IDs, so every commit cited below still resolves there. They carry only our branches; DragonHeart's and YAAP's other branches stay in their own repos. "Fork" in the records below means this repo.
 
 ## Why
 
