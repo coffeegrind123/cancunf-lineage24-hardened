@@ -1,0 +1,58 @@
+From e89c585b499815e86466dcef2a6ab5a8f8230bda Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Wed, 29 May 2024 19:41:23 +0300
+Subject: [PATCH] disable support for adoptable storage
+
+Adoptable storage is not available on any of the currently supported devices.
+
+Handling of adoptable storage would complicate the duress password implementation.
+
+Change-Id: I9d0ddd32ad398790a90222916672f57761701759
+---
+ VolumeManager.cpp | 2 +-
+ main.cpp          | 2 --
+ model/Disk.h      | 2 --
+ 3 files changed, 1 insertion(+), 5 deletions(-)
+
+diff --git a/VolumeManager.cpp b/VolumeManager.cpp
+index 2b42e25..99be682 100644
+--- a/VolumeManager.cpp
++++ b/VolumeManager.cpp
+@@ -148,7 +148,7 @@ int VolumeManager::updateVirtualDisk() {
+ 
+             auto disk = new android::vold::Disk(
+                 "virtual", buf.st_rdev, "virtual",
+-                android::vold::Disk::Flags::kAdoptable | android::vold::Disk::Flags::kSd);
++                android::vold::Disk::Flags::kSd);
+             mVirtualDisk = std::shared_ptr<android::vold::Disk>(disk);
+             handleDiskAdded(mVirtualDisk);
+         }
+diff --git a/main.cpp b/main.cpp
+index 8956cd5..ace0d86 100644
+--- a/main.cpp
++++ b/main.cpp
+@@ -286,8 +286,6 @@ static int process_config(VolumeManager* vm, VoldConfigs* configs) {
+             int flags = 0;
+ 
+             if (entry.is_encryptable()) {
+-                flags |= android::vold::Disk::Flags::kAdoptable;
+-                configs->has_adoptable = true;
+             }
+             if (entry.fs_mgr_flags.no_emulated_sd ||
+                 android::base::GetBoolProperty("vold.debug.default_primary", false)) {
+diff --git a/model/Disk.h b/model/Disk.h
+index 4c78532..69bdeb2 100644
+--- a/model/Disk.h
++++ b/model/Disk.h
+@@ -42,8 +42,6 @@ class Disk {
+     virtual ~Disk();
+ 
+     enum Flags {
+-        /* Flag that disk is adoptable */
+-        kAdoptable = 1 << 0,
+         /* Flag that disk is considered primary when the user hasn't
+          * explicitly picked a primary storage location */
+         kDefaultPrimary = 1 << 1,
+-- 
+2.43.0
+

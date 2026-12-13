@@ -1,0 +1,31 @@
+From 208f897b88c5cb9479dee37d56d154bcda95e910 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Fri, 20 Jan 2023 10:29:58 +0200
+Subject: [PATCH 091/101] fully disallow installing instant apps
+
+---
+ .../com/android/server/pm/PackageInstallerService.java    | 8 ++------
+ 1 file changed, 2 insertions(+), 6 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/PackageInstallerService.java b/services/core/java/com/android/server/pm/PackageInstallerService.java
+index 118ebd0fb9..530febdb91 100644
+--- a/services/core/java/com/android/server/pm/PackageInstallerService.java
++++ b/services/core/java/com/android/server/pm/PackageInstallerService.java
+@@ -964,12 +964,8 @@ public class PackageInstallerService extends IPackageInstaller.Stub implements
+             }
+         }
+ 
+-        if ((params.installFlags & PackageManager.INSTALL_INSTANT_APP) != 0
+-                && !PackageManagerServiceUtils.isSystemOrRootOrShell(callingUid)
+-                && (snapshot.getFlagsForUid(callingUid) & ApplicationInfo.FLAG_SYSTEM)
+-                == 0) {
+-            throw new SecurityException(
+-                    "Only system apps could use the PackageManager.INSTALL_INSTANT_APP flag.");
++        if ((params.installFlags & PackageManager.INSTALL_INSTANT_APP) != 0) {
++            throw new SecurityException("Installing instant apps is forbidden");
+         }
+ 
+         if (params.isStaged && !PackageManagerServiceUtils.isSystemOrRootOrShell(callingUid)) {
+-- 
+2.43.0
+

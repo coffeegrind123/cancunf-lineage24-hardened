@@ -1,0 +1,30 @@
+From 51c941a44bad9d00f6d42382dcbce7d93459f8de Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Fri, 22 Dec 2023 11:44:00 +0200
+Subject: [PATCH 099/101] disable support for pre-approving PackageInstaller
+ sessions
+
+APK is not yet available at the time of pre-approval request, which is incompatible with the
+"Allow Network permission" checkbox in the confirmation dialog.
+
+See PackageInstaller.Session#requestUserPreapproval() for more info.
+---
+ core/res/res/values/config.xml | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/core/res/res/values/config.xml b/core/res/res/values/config.xml
+index daabbe1d74..8140e220aa 100644
+--- a/core/res/res/values/config.xml
++++ b/core/res/res/values/config.xml
+@@ -7633,7 +7633,7 @@
+          the underlying display device changes. -->
+     <bool name="config_persistBrightnessNitsForDefaultDisplay">false</bool>
+     <!-- Whether to request the approval before commit sessions. -->
+-    <bool name="config_isPreApprovalRequestAvailable">true</bool>
++    <bool name="config_isPreApprovalRequestAvailable">false</bool>
+ 
+     <!-- Whether the AOSP support for app cloning building blocks is to be enabled for the
+          device. -->
+-- 
+2.43.0
+

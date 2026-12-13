@@ -1,0 +1,37 @@
+From 36e5ba0342c8bcab0a77a9f041c523f7c2a236a6 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Thu, 6 Apr 2023 10:43:06 +0300
+Subject: [PATCH 100/101] do not allow disabling app visibility filtering
+
+Needed for PackageManagerHooks.shouldFilterApplication() method.
+---
+ .../java/com/android/server/pm/AppsFilterImpl.java  | 13 -------------
+ 1 file changed, 13 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/AppsFilterImpl.java b/services/core/java/com/android/server/pm/AppsFilterImpl.java
+index aba50a8bb4..1137aca73b 100644
+--- a/services/core/java/com/android/server/pm/AppsFilterImpl.java
++++ b/services/core/java/com/android/server/pm/AppsFilterImpl.java
+@@ -299,19 +299,6 @@ public final class AppsFilterImpl extends AppsFilterLocked implements Watchable,
+ 
+         @Override
+         public void onSystemReady() {
+-            mFeatureEnabled = DeviceConfig.getBoolean(
+-                    NAMESPACE_PACKAGE_MANAGER_SERVICE, FILTERING_ENABLED_NAME,
+-                    PackageManager.APP_ENUMERATION_ENABLED_BY_DEFAULT);
+-            DeviceConfig.addOnPropertiesChangedListener(
+-                    NAMESPACE_PACKAGE_MANAGER_SERVICE, FgThread.getExecutor(),
+-                    properties -> {
+-                        if (properties.getKeyset().contains(FILTERING_ENABLED_NAME)) {
+-                            synchronized (FeatureConfigImpl.this) {
+-                                mFeatureEnabled = properties.getBoolean(FILTERING_ENABLED_NAME,
+-                                        PackageManager.APP_ENUMERATION_ENABLED_BY_DEFAULT);
+-                            }
+-                        }
+-                    });
+             mInjector.getCompatibility().registerListener(
+                     PackageManager.FILTER_APPLICATION_QUERY, this);
+         }
+-- 
+2.43.0
+
