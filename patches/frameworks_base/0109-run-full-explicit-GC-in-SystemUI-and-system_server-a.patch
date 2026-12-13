@@ -1,0 +1,50 @@
+From 9140c5d02d87049f54286fe5b4f764319a3fbbfc Mon Sep 17 00:00:00 2001
+From: Daniel Micay <daniel.micay@grapheneos.org>
+Date: Fri, 2 Feb 2024 18:54:40 -0500
+Subject: [PATCH 109/110] run full explicit GC in SystemUI and system_server
+ after locking
+
+ART has special support for System.gc() and Android already uses this to
+purge memory after unlocking. It makes sense to purge as much as we can
+when locking too.
+
+Change-Id: I3696b36bfa3a9e418b57e9241e27f7153769368c
+---
+ .../com/android/systemui/keyguard/KeyguardViewMediator.java | 3 +++
+ .../server/policy/keyguard/KeyguardServiceDelegate.java     | 6 ++++++
+ 2 files changed, 9 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java
+index cf7475590e..942dc489e1 100644
+--- a/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java
++++ b/packages/SystemUI/src/com/android/systemui/keyguard/KeyguardViewMediator.java
+@@ -3293,6 +3293,9 @@ public class KeyguardViewMediator implements CoreStartable,
+             userActivity();
+             mUpdateMonitor.setKeyguardGoingAway(false);
+             mKeyguardViewControllerLazy.get().setKeyguardGoingAwayState(false);
++            System.gc();
++            System.runFinalization();
++            System.gc();
+             mShowKeyguardWakeLock.release();
+         }
+         mKeyguardDisplayManager.show();
+diff --git a/services/core/java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java b/services/core/java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java
+index 2d25ee154c..94d9d7dc40 100644
+--- a/services/core/java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java
++++ b/services/core/java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java
+@@ -217,6 +217,12 @@ public class KeyguardServiceDelegate {
+     public void onShowingStateChanged(boolean showing) {
+         mKeyguardReportedState.showing = showing;
+         mCallback.onShowingChanged();
++
++        if (showing) {
++            System.gc();
++            System.runFinalization();
++            System.gc();
++        }
+     }
+ 
+     /**
+-- 
+2.43.0
+

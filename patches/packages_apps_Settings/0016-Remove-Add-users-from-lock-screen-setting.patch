@@ -1,0 +1,35 @@
+From da927429c1a581e73b30e835d304fb701c696efc Mon Sep 17 00:00:00 2001
+From: quh4gko8 <88831734+quh4gko8@users.noreply.github.com>
+Date: Sat, 1 Jul 2023 07:07:57 +0000
+Subject: [PATCH] Remove "Add users from lock screen" setting
+
+---
+ .../users/AddUserWhenLockedPreferenceController.java | 12 +-----------
+ 1 file changed, 1 insertion(+), 11 deletions(-)
+
+diff --git a/src/com/android/settings/users/AddUserWhenLockedPreferenceController.java b/src/com/android/settings/users/AddUserWhenLockedPreferenceController.java
+index 38aef0f217..7618f73e4b 100644
+--- a/src/com/android/settings/users/AddUserWhenLockedPreferenceController.java
++++ b/src/com/android/settings/users/AddUserWhenLockedPreferenceController.java
+@@ -51,17 +51,7 @@ public class AddUserWhenLockedPreferenceController extends TogglePreferenceContr
+ 
+     @Override
+     public int getAvailabilityStatus() {
+-        if (mContext.getResources()
+-                .getBoolean(
+-                        com.android.internal.R.bool.config_userSwitchingMustGoThroughLoginScreen)) {
+-            return UNSUPPORTED_ON_DEVICE;
+-        } else if (!mUserCaps.isAdmin()) {
+-            return DISABLED_FOR_USER;
+-        } else if (mUserCaps.mDisallowAddUser && !mUserCaps.mDisallowAddUserSetByAdmin) {
+-            return DISABLED_FOR_USER;
+-        } else {
+-            return AVAILABLE;
+-        }
++        return UNSUPPORTED_ON_DEVICE;
+     }
+ 
+     @Override
+-- 
+2.43.0
+

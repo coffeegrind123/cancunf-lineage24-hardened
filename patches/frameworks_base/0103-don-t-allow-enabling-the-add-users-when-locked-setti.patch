@@ -1,0 +1,25 @@
+From a169a837fbe4ccf61081824f255961b909ea9b1b Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Sun, 30 Mar 2025 18:16:59 +0300
+Subject: [PATCH 103/110] don't allow enabling the "add users when locked"
+ setting
+
+---
+ core/java/android/provider/Settings.java | 1 +
+ 1 file changed, 1 insertion(+)
+
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index 30234ee34f..1b57cc0317 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -14505,6 +14505,7 @@ public final class Settings {
+          * @hide
+          */
+         @Readable
++        @Protected(immutableValue = "0")
+         public static final String ADD_USERS_WHEN_LOCKED = "add_users_when_locked";
+ 
+         /**
+-- 
+2.43.0
+

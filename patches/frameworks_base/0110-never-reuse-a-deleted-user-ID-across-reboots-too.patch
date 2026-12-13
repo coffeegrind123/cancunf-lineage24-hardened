@@ -1,0 +1,104 @@
+From 318e36ecb791b7b1205e1ef44220c88cd3d521ce Mon Sep 17 00:00:00 2001
+From: v <v@l>
+Date: Sun, 13 Dec 2026 08:00:21 +0000
+Subject: [PATCH 110/110] never reuse a deleted user ID, across reboots too
+
+GrapheneOS e26ffb9c81 stops recycling only when every ID up to MAX_USER_ID is used. Removed IDs are otherwise held only in memory (mRemovingUserIds), so after a reboot the lowest free ID, often a just-deleted user, is handed out again (measured: user 10 removed, reboot, the next user is 10).
+
+Persist a high-water mark, nextUserId, in userlist.xml and never allocate below it. A list written before this has no nextUserId; nextSerialNumber then serves as the floor, since every created user consumed one serial number and IDs are allocated upwards from MIN_USER_ID.
+
+Change-Id: I93d2ed26953cab190bc53eda17b62d1143514862
+---
+ .../android/server/pm/UserManagerService.java | 24 ++++++++++++++++++-
+ 1 file changed, 23 insertions(+), 1 deletion(-)
+
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index 757f187660..bb27e7de63 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -273,6 +273,7 @@ public class UserManagerService extends IUserManager.Stub {
+     private static final String ATTR_LAST_ENTERED_FOREGROUND_TIME = "lastEnteredForeground";
+     private static final String ATTR_SERIAL_NO = "serialNumber";
+     private static final String ATTR_NEXT_SERIAL_NO = "nextSerialNumber";
++    private static final String ATTR_NEXT_USER_ID = "nextUserId";
+     private static final String ATTR_PARTIAL = "partial";
+     private static final String ATTR_PRE_CREATED = "preCreated";
+     private static final String ATTR_CONVERTED_FROM_PRE_CREATED = "convertedFromPreCreated";
+@@ -645,6 +646,12 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     @GuardedBy("mPackagesLock")
+     private int mNextSerialNumber;
++
++    // Lowest user ID that may still be allocated: one above every ID ever handed out. Removed
++    // IDs are otherwise only remembered in memory (mRemovingUserIds), so after a reboot a new
++    // user would get a deleted user's ID. Persisted in userlist.xml as ATTR_NEXT_USER_ID.
++    @GuardedBy("mUsersLock")
++    private int mNextUserId = MIN_USER_ID;
+     private int mUserVersion = 0;
+     private int mUserTypeVersion = 0;
+ 
+@@ -5046,9 +5053,11 @@ public class UserManagerService extends IUserManager.Stub {
+                 }
+ 
+                 mNextSerialNumber = -1;
++                int nextUserId = -1;
+                 if (parser.getName().equals(TAG_USERS)) {
+                     mNextSerialNumber =
+                             parser.getAttributeInt(null, ATTR_NEXT_SERIAL_NO, mNextSerialNumber);
++                    nextUserId = parser.getAttributeInt(null, ATTR_NEXT_USER_ID, nextUserId);
+                     mUserVersion =
+                             parser.getAttributeInt(null, ATTR_USER_VERSION, mUserVersion);
+                     mUserTypeVersion =
+@@ -5069,6 +5078,7 @@ public class UserManagerService extends IUserManager.Stub {
+                                             || mNextSerialNumber <= userData.info.id) {
+                                         mNextSerialNumber = userData.info.id + 1;
+                                     }
++                                    mNextUserId = Math.max(mNextUserId, userData.info.id + 1);
+                                     markUserForRemovalIfNecessaryLU(userData.info);
+                                 }
+                             }
+@@ -5090,6 +5100,14 @@ public class UserManagerService extends IUserManager.Stub {
+                     }
+                 }
+ 
++                synchronized (mUsersLock) {
++                    // A list written before nextUserId existed: every user ever created took
++                    // one serial number and IDs are allocated from MIN_USER_ID upwards, so no
++                    // ID at or above nextSerialNumber was ever handed out.
++                    mNextUserId = Math.max(mNextUserId,
++                            nextUserId >= 0 ? nextUserId : mNextSerialNumber);
++                }
++
+                 updateUserIds();
+                 upgradeIfNecessaryLP();
+                 updateUsersWithFeatureFlags(guestRestrictionsArePresentOnUserListXml);
+@@ -5874,6 +5892,9 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+                 serializer.startTag(null, TAG_USERS);
+                 serializer.attributeInt(null, ATTR_NEXT_SERIAL_NO, mNextSerialNumber);
++                synchronized (mUsersLock) {
++                    serializer.attributeInt(null, ATTR_NEXT_USER_ID, mNextUserId);
++                }
+                 serializer.attributeInt(null, ATTR_USER_VERSION, mUserVersion);
+                 serializer.attributeInt(null, ATTR_USER_TYPE_VERSION, mUserTypeVersion);
+ 
+@@ -8013,6 +8034,7 @@ public class UserManagerService extends IUserManager.Stub {
+         synchronized (mUsersLock) {
+             nextId = scanNextAvailableIdLU();
+             if (nextId >= 0) {
++                mNextUserId = nextId + 1;
+                 return nextId;
+             }
+             if (true) {
+@@ -8040,7 +8062,7 @@ public class UserManagerService extends IUserManager.Stub {
+ 
+     @GuardedBy("mUsersLock")
+     private int scanNextAvailableIdLU() {
+-        for (int i = MIN_USER_ID; i < MAX_USER_ID; i++) {
++        for (int i = Math.max(MIN_USER_ID, mNextUserId); i < MAX_USER_ID; i++) {
+             if (mUsers.indexOfKey(i) < 0 && !mRemovingUserIds.get(i)) {
+                 return i;
+             }
+-- 
+2.43.0
+

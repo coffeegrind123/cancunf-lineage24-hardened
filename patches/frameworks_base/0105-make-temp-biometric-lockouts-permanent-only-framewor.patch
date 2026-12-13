@@ -1,0 +1,407 @@
+From a5b0bcb76cc27987e5c6b5ecb48768a2f1c6aff1 Mon Sep 17 00:00:00 2001
+From: inthewaves <inthewaves@pm.me>
+Date: Sun, 5 Apr 2026 04:34:43 -0700
+Subject: [PATCH 105/110] make temp biometric lockouts permanent & only
+ framework can clear lockouts
+
+Temporary biometric lockouts tend to allow more attempts overall before the permanent lockout.
+
+Android CDD under 7.3.10 Biometric Sensors specifies "no more than twenty false trials and no less
+than ninety-second backoff time for biometric verification" before permanent lockout [C-1-9] [^2].
+This implies that a device opting into using backoff time (i.e. temporary lockouts) MUST have at
+least 90s total of backoff time. [C-SR-5] strongly recommends 30 seconds per lockout period after
+every 5 trials. A device following [C-SR-5] for temporary timeouts would have to allow 20 attempts
+total: 5 attempts -> 30s temporary lockout -> 5 attempts -> 30s temporary lockout -> 5 attempts ->
+30s temporary lockout -> 5 attempts -> permanent lockout. The total backoff time is 30s * 3 lockouts
+= 90s, which satisfies [C-1-9]. (Note: I'm assuming [C-1-9]'s "backoff time" doesn't apply to
+devices that use a permanent lockout right away; they're not using any backoff, so "backoff time"
+doesn't apply.)
+
+This seems to imply that using temporary lockouts while following the strong recommendation from
+[C-SR-5] leads you to the maximum of 20 attempts. Of course, this is all assuming the device is even
+CDD-compliant. Bugs can also make it violate any of these conditions. Allowing temporary lockouts
+can thus reduce the security of biometric unlocks. Clearly, when more overall attempts are allowed,
+this affects the chances a spoof attack can succeed. To clarify, the Spoof Acceptance Rate (SAR) for
+fingerprints is calculated based on trials with physical molds of the target fingerprint, and there
+is no Imposter Acceptance Rate (IAR) for fingerprints [^1].
+
+For Class 3 (Strong) biometrics like fingerprint, Android CDD requires an upper bound of 7% on
+the Spoof and Imposter Acceptance Rate. (For Level B PAI species, they only require an upper bound
+of 20%, but [C-SR-16] strongly recommends the 7% upper bound.) [^2]
+
+Assuming all spoof attempts are independent and assuming [C-SR-16] is followed (with every 30s
+timeout waited out), we have Pr[1 PAI species spoof attempt succeeds] <= 0.07. Thus in the physical
+mold spoofing case, we have
+
+    Pr[PAI species spoof succeeds given 20 total attempts]
+    = 1 - (1 - Pr[1 PAI species spoof attempt succeeds])^20
+    <= 1 - (1 - 0.07)^20 = 0.7658
+
+    Pr[PAI species spoof succeeds given 5 total attempts] <= 1 - (1 - 0.07)^5 = 0.3043
+
+Of course, these are using the requirements on upper bounds from the CDD (with the assumption that
+Level B PAI species follows the 7% upper bound recommendation from [C-SR-16]). The actual hardware
+bounds can be tighter, and they may also use previous attempts to adjust their internal acceptance
+rates, etc. which would violat the independence assumption. The 7% bound itself was chosen from what
+was done in most fingerprint implementations at the time, and AOSP is interested in making it lower
+[^3].
+
+We make the framework treat temporary lockouts as permanent lockouts by redirecting the HAL's
+temporary lockout calls to the permanent lockout path. When a temporary lockout is promoted to a
+permanent lockout, the only other thing a user can do is unlock with correct primary credential
+which would get the framework to reset the permanent lockout. From the perspective of the HAL, it
+should be that it just went through its specified max trials before issuing a temporary lockout. The
+HAL shouldn't receive anymore attempts from the framework when a permanent lockout is used (see
+com.android.server.biometrics.sensors.AuthenticationClient#start where lockout mode disallows
+authentication). After primary credential is entered, the framework tells the AIDL HAL to reset its
+internal lockout counters.
+
+For phones using temporary lockout (or bugged into using one), this makes the number of trials in a
+temporary lockout period the new permanent lockout threshold. According to [C-1-9], temporary
+lockouts can technically be something unrealistic like 1 attempts -> 90 seconds -> 1 attempts.
+
+Note that the framework has no way of knowing a priori if an AIDL HAL implementation is using a
+temporary lockout or permanent lockout. All of that is internal implementation detail (e.g. for
+Pixels, likely the vendor's TEE trusted application for biometrics); the framework just has methods
+to handle both cases unconditionally. For temporary lockouts, HAL biometric services may also keep
+their own timer (at least 30 seconds if following strong recommendation from [C-SR-5]) and call
+onLockoutCleared asynchronously. This is in constrast to deprecated HIDL HALs which have the limits
+defined in the framework. See
+com.android.server.biometrics.sensors.fingerprint.hidl.LockoutFrameworkImpl and its
+MAX_FAILED_ATTEMPTS_LOCKOUT_TIMED and MAX_FAILED_ATTEMPTS_LOCKOUT_PERMANENT constants and how
+they're used for HIDL. The AIDL version doesn't have any of these constants, as the lockout attempts
+are intended to be handled in the HAL itself.
+
+Thus, this change also makes it so that the HAL cannot clear the biometric lockout for any reason,
+unless the framework is using e.g. FingerprintResetLockoutClient during the HAL AIDL transaction for
+intended resets. FingerprintResetLockoutClient is used when the framework wants to reset the lockout
+after e.g. successful authentication with primary credential or authentication with biometrics on
+keyguard.
+
+When the HAL biometric service clears the lockout from a temporary lockout or for any other
+asynchronous reason, it will trigger ISessionCallback::onLockoutCleared, implemented by
+AidlResponseHandler. For fingerprint, the current client in the case of a temporary lockout ending
+won't be FingerprintResetLockoutClient; it'll likely be e.g. FingerprintDetectClient when on
+keyguard.  handleResponse falls back to the alternateAction (third argument), which in AOSP used to
+call FingerprintResetLockoutClient#resetLocalLockoutStateToNone. The comment on this static function
+says it "should only be called when the HAL sends a reset request directly to the framework (i.e.
+time based reset, etc.)". Removing that call there should disable HAL fingerprint service calling
+this to do timed temporary lockout clearing. The case for face is similar.
+
+Lockout clearing from successful authentication (e.g. good PIN / password) is intended to go through
+FingerprintResetLockoutClient which is initiated from framework code. In the normal path,
+FingerprintResetLockoutClient calls resetLockout on the HAL and only calls
+mCallback.onClientFinished when the HAL responds with ISessionCallback::onLockoutCleared.  In this
+case, handleResponse will route it to the intended action
+(FingerprintResetLockoutClient#onLockoutCleared).
+
+Note that if the HAL reports an error during resetLockout, FingerprintResetLockoutClient#onError
+finishes the client, advancing the scheduler to the next operation. In the error case, lockout stays
+in place, and the user must re-enter PIN / password.
+
+Aside from the tests, this hasn't been tested with face (GrapheneOS doesn't support face
+authentication).
+
+For Pixels (e.g. shiba on stock OS CP21.260306.017), they usually 5 attempts before permanent
+lockout (no backoff time) via an AIDL fingerprint HAL service (Goodix, Qualcomm, etc.).
+
+The tests have been updated to reflect the expectation that temporary lockouts are now treated as
+permanent.
+
+Test: atest FrameworksCoreTests:android.hardware.fingerprint.FingerprintSensorConfigurationsTest \
+  FrameworksCoreTests:android.hardware.face.FaceSensorConfigurationsTest \
+  FrameworksServicesTests:com.android.server.biometrics.AuthServiceTest \
+  FrameworksServicesTests:com.android.server.biometrics.sensors.face.FaceServiceTest \
+  FrameworksServicesTests:com.android.server.biometrics.sensors.face.aidl.FaceProviderTest \
+  FrameworksServicesTests:com.android.server.biometrics.sensors.face.aidl.SensorTest \
+  FrameworksServicesTests:com.android.server.biometrics.sensors.face.hidl.HidlToAidlSensorAdapterTest \
+  FrameworksServicesTests:com.android.server.biometrics.sensors.face.hidl.HidlToAidlSessionAdapterTest \
+  FrameworksServicesTests:com.android.server.biometrics.sensors.fingerprint.FingerprintServiceTest \
+  FrameworksServicesTests:com.android.server.biometrics.sensors.fingerprint.aidl.FingerprintProviderTest \
+  FrameworksServicesTests:com.android.server.biometrics.sensors.fingerprint.aidl.SensorTest \
+  FrameworksServicesTests:com.android.server.biometrics.sensors.fingerprint.hidl.HidlToAidlSensorAdapterTest \
+  FrameworksServicesTests:com.android.server.biometrics.sensors.fingerprint.hidl.HidlToAidlSessionAdapterTest
+
+[^1]: https://source.android.com/docs/security/features/biometric/measure
+[^2]: https://source.android.com/docs/compatibility/16/android-16-cdd#7310_biometric_sensors
+[^3]: https://android-developers.googleblog.com/2018/06/better-biometrics-in-android-p.html
+---
+ .../face/aidl/AidlResponseHandler.java        | 19 +++++++++++----
+ .../face/aidl/FaceAuthenticationClient.java   |  6 +++++
+ .../fingerprint/aidl/AidlResponseHandler.java | 23 ++++++++++++++-----
+ .../aidl/FingerprintAuthenticationClient.java |  6 +++++
+ .../aidl/FaceAuthenticationClientTest.java    |  4 ++--
+ .../sensors/face/aidl/SensorTest.java         |  8 +++++--
+ .../sensors/fingerprint/aidl/SensorTest.java  | 10 +++++---
+ .../hidl/HidlToAidlSensorAdapterTest.java     | 22 ++++++++----------
+ 8 files changed, 69 insertions(+), 29 deletions(-)
+
+diff --git a/services/core/java/com/android/server/biometrics/sensors/face/aidl/AidlResponseHandler.java b/services/core/java/com/android/server/biometrics/sensors/face/aidl/AidlResponseHandler.java
+index 5f16fe6654..7f5c7bfca2 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/face/aidl/AidlResponseHandler.java
++++ b/services/core/java/com/android/server/biometrics/sensors/face/aidl/AidlResponseHandler.java
+@@ -211,7 +211,11 @@ public class AidlResponseHandler extends ISessionCallback.Stub {
+ 
+     @Override
+     public void onLockoutTimed(long durationMillis) {
+-        handleResponse(LockoutConsumer.class, (c) -> c.onLockoutTimed(durationMillis));
++        // old: handleResponse(LockoutConsumer.class, (c) -> c.onLockoutTimed(durationMillis));
++        Slog.d(TAG, "face AidlResponseHandler#onLockoutTimed("
++                + durationMillis
++                + "ms): Upgrading to a permanent lockout");
++        onLockoutPermanent();
+     }
+ 
+     @Override
+@@ -222,9 +226,16 @@ public class AidlResponseHandler extends ISessionCallback.Stub {
+     @Override
+     public void onLockoutCleared() {
+         handleResponse(FaceResetLockoutClient.class, FaceResetLockoutClient::onLockoutCleared,
+-                (c) -> FaceResetLockoutClient.resetLocalLockoutStateToNone(mSensorId, mUserId,
+-                        mLockoutTracker, mLockoutResetDispatcher, mAuthSessionCoordinator,
+-                        Utils.getCurrentStrength(mSensorId), -1 /* requestId */));
++                (c) -> {
++                    // Previously, AOSP had a FaceResetLockoutClient.resetLocalLockoutStateToNone
++                    // call here. The comment on that function says it "should only be called when
++                    // the HAL sends a reset request directly to the framework (i.e. time based
++                    // reset, etc.)". Removing that call here should disable HAL service
++                    // calling this to do timed temporary lockout clearing.
++                    String name = c != null ? c.getClass().getName() : "null";
++                    Slog.d(TAG, "ignoring ISessionCallback::onLockoutCleared "
++                            + "from face HAL, current client " + name);
++                });
+     }
+ 
+     @Override
+diff --git a/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceAuthenticationClient.java b/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceAuthenticationClient.java
+index 8b2ccf2ce8..06c17ea3f7 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceAuthenticationClient.java
++++ b/services/core/java/com/android/server/biometrics/sensors/face/aidl/FaceAuthenticationClient.java
+@@ -386,6 +386,12 @@ public class FaceAuthenticationClient
+ 
+     @Override
+     public void onLockoutTimed(long durationMillis) {
++        if (true) {
++            Slog.w(TAG, "Upgrading timed lockout " + durationMillis + "ms to permanent lockout");
++            onLockoutPermanent();
++            return;
++        }
++
+         mAuthSessionCoordinator.lockOutTimed(getTargetUserId(), getSensorStrength(), getSensorId(),
+                 durationMillis, getRequestId());
+         // Lockout metrics are logged as an error code.
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java
+index ef27457d51..df05a181ac 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/AidlResponseHandler.java
+@@ -203,22 +203,32 @@ public class AidlResponseHandler extends ISessionCallback.Stub {
+ 
+     @Override
+     public void onLockoutTimed(long durationMillis) {
+-        handleResponse(LockoutConsumer.class, (c) -> c.onLockoutTimed(durationMillis));
++        // old: handleResponse(LockoutConsumer.class, (c) -> c.onLockoutTimed(durationMillis));
++        Slog.d(TAG, "fingerprint AidlResponseHandler#onLockoutTimed("
++                + durationMillis
++                + "ms): Upgrading to a permanent lockout");
++        onLockoutPermanent();
+     }
+ 
+     @Override
+     public void onLockoutPermanent() {
+-        handleResponse(LockoutConsumer.class, LockoutConsumer::onLockoutPermanent);
++        handleResponse(LockoutConsumer.class, LockoutConsumer::onLockoutPermanent, null);
+     }
+ 
+     @Override
+     public void onLockoutCleared() {
+         handleResponse(FingerprintResetLockoutClient.class,
+                 FingerprintResetLockoutClient::onLockoutCleared,
+-                (c) -> FingerprintResetLockoutClient.resetLocalLockoutStateToNone(
+-                        mSensorId, mUserId, mLockoutTracker, mLockoutResetDispatcher,
+-                        mAuthSessionCoordinator, Utils.getCurrentStrength(mSensorId),
+-                        -1 /* requestId */));
++                (c) -> {
++                    // Previously, AOSP had a FingerprintResetLockoutClient#resetLocalLockoutStateToNone
++                    // call here. The comment on that function says it "should only be called when
++                    // the HAL sends a reset request directly to the framework (i.e. time based
++                    // reset, etc.)". Removing that call here should disable HAL fingerprint service
++                    // calling this to do timed temporary lockout clearing.
++                    String name = c != null ? c.getClass().getName() : "null";
++                    Slog.d(TAG, "ignoring ISessionCallback::onLockoutCleared "
++                            + "from fingerprint HAL, current client " + name);
++                });
+     }
+ 
+     @Override
+@@ -299,6 +309,7 @@ public class AidlResponseHandler extends ISessionCallback.Stub {
+             @Nullable Consumer<BaseClientMonitor> alternateAction) {
+         mScheduler.getHandler().post(() -> {
+             final BaseClientMonitor client = mScheduler.getCurrentClient();
++            String cls = client != null ? client.getClass().getName() : "null";
+             if (className.isInstance(client)) {
+                 action.accept((T) client);
+             } else {
+diff --git a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintAuthenticationClient.java b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintAuthenticationClient.java
+index cd864eb43e..a6e2affc1c 100644
+--- a/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintAuthenticationClient.java
++++ b/services/core/java/com/android/server/biometrics/sensors/fingerprint/aidl/FingerprintAuthenticationClient.java
+@@ -425,6 +425,12 @@ public class FingerprintAuthenticationClient
+ 
+     @Override
+     public void onLockoutTimed(long durationMillis) {
++        if (true) {
++            Slog.w(TAG, "Upgrading timed lockout " + durationMillis + "ms to permanent lockout");
++            onLockoutPermanent();
++            return;
++        }
++
+         mAuthSessionCoordinator.lockOutTimed(getTargetUserId(), getSensorStrength(), getSensorId(),
+                 durationMillis, getRequestId());
+         // Lockout metrics are logged as an error code.
+diff --git a/services/tests/servicestests/src/com/android/server/biometrics/sensors/face/aidl/FaceAuthenticationClientTest.java b/services/tests/servicestests/src/com/android/server/biometrics/sensors/face/aidl/FaceAuthenticationClientTest.java
+index 2492687ce2..392811da62 100644
+--- a/services/tests/servicestests/src/com/android/server/biometrics/sensors/face/aidl/FaceAuthenticationClientTest.java
++++ b/services/tests/servicestests/src/com/android/server/biometrics/sensors/face/aidl/FaceAuthenticationClientTest.java
+@@ -224,13 +224,13 @@ public class FaceAuthenticationClientTest {
+     }
+ 
+     @Test
+-    public void testTemporaryLockoutEndsOperation() throws RemoteException {
++    public void testTemporaryLockoutUpgradedToPermanent() throws RemoteException {
+         final FaceAuthenticationClient client = createClient(2);
+         client.start(mCallback);
+         client.onLockoutTimed(1000);
+ 
+         verify(mClientMonitorCallbackConverter).onError(anyInt(), anyInt(),
+-                eq(FACE_ERROR_LOCKOUT), anyInt());
++                eq(FACE_ERROR_LOCKOUT_PERMANENT), anyInt());
+         verify(mCallback).onClientFinished(client, false);
+     }
+ 
+diff --git a/services/tests/servicestests/src/com/android/server/biometrics/sensors/face/aidl/SensorTest.java b/services/tests/servicestests/src/com/android/server/biometrics/sensors/face/aidl/SensorTest.java
+index bf970867f1..22ad9aff96 100644
+--- a/services/tests/servicestests/src/com/android/server/biometrics/sensors/face/aidl/SensorTest.java
++++ b/services/tests/servicestests/src/com/android/server/biometrics/sensors/face/aidl/SensorTest.java
+@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
+ import static org.mockito.ArgumentMatchers.eq;
+ import static org.mockito.Mockito.doAnswer;
+ import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.never;
+ import static org.mockito.Mockito.verify;
+ import static org.mockito.Mockito.when;
+ 
+@@ -138,13 +139,16 @@ public class SensorTest {
+     }
+ 
+     @Test
+-    public void halSessionCallback_respondsToUnprovokedResetLockout() {
++    public void halSessionCallback_ignoresUnprovokedResetLockout() {
+         mLockoutCache.setLockoutModeForUser(USER_ID, LockoutTracker.LOCKOUT_TIMED);
+ 
+         mHalCallback.onLockoutCleared();
+         mLooper.dispatchAll();
+ 
+-        verifyNotLocked();
++        assertEquals(LockoutTracker.LOCKOUT_TIMED,
++                mLockoutCache.getLockoutModeForUser(USER_ID));
++        verify(mLockoutResetDispatcher, never()).notifyLockoutResetCallbacks(anyInt());
++        verify(mAuthSessionCoordinator, never()).resetLockoutFor(anyInt(), anyInt(), anyLong());
+     }
+ 
+     @Test
+diff --git a/services/tests/servicestests/src/com/android/server/biometrics/sensors/fingerprint/aidl/SensorTest.java b/services/tests/servicestests/src/com/android/server/biometrics/sensors/fingerprint/aidl/SensorTest.java
+index 3d05df5521..656b2d23e2 100644
+--- a/services/tests/servicestests/src/com/android/server/biometrics/sensors/fingerprint/aidl/SensorTest.java
++++ b/services/tests/servicestests/src/com/android/server/biometrics/sensors/fingerprint/aidl/SensorTest.java
+@@ -25,6 +25,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
+ import static org.mockito.ArgumentMatchers.eq;
+ import static org.mockito.Mockito.doAnswer;
+ import static org.mockito.Mockito.mock;
++import static org.mockito.Mockito.never;
+ import static org.mockito.Mockito.verify;
+ import static org.mockito.Mockito.when;
+ 
+@@ -154,13 +155,16 @@ public class SensorTest {
+     }
+ 
+     @Test
+-    public void halSessionCallback_respondsToUnprovokedResetLockout() {
++    public void halSessionCallback_ignoresUnprovokedResetLockout() {
+         mLockoutCache.setLockoutModeForUser(USER_ID, LockoutTracker.LOCKOUT_TIMED);
+ 
+         mHalCallback.onLockoutCleared();
+         mLooper.dispatchAll();
+-
+-        verifyNotLocked();
++        // lock out resets should only be from framework-initiated resets
++        assertEquals(LockoutTracker.LOCKOUT_TIMED,
++                mLockoutCache.getLockoutModeForUser(USER_ID));
++        verify(mLockoutResetDispatcher, never()).notifyLockoutResetCallbacks(anyInt());
++        verify(mAuthSessionCoordinator, never()).resetLockoutFor(anyInt(), anyInt(), anyLong());
+     }
+ 
+     @Test
+diff --git a/services/tests/servicestests/src/com/android/server/biometrics/sensors/fingerprint/hidl/HidlToAidlSensorAdapterTest.java b/services/tests/servicestests/src/com/android/server/biometrics/sensors/fingerprint/hidl/HidlToAidlSensorAdapterTest.java
+index dda847acce..74e3487cf2 100644
+--- a/services/tests/servicestests/src/com/android/server/biometrics/sensors/fingerprint/hidl/HidlToAidlSensorAdapterTest.java
++++ b/services/tests/servicestests/src/com/android/server/biometrics/sensors/fingerprint/hidl/HidlToAidlSensorAdapterTest.java
+@@ -26,6 +26,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
+ import static org.mockito.ArgumentMatchers.eq;
+ import static org.mockito.Mockito.atLeast;
+ import static org.mockito.Mockito.doAnswer;
++import static org.mockito.Mockito.never;
+ import static org.mockito.Mockito.times;
+ import static org.mockito.Mockito.verify;
+ import static org.mockito.Mockito.when;
+@@ -170,31 +171,27 @@ public class HidlToAidlSensorAdapterTest {
+     }
+ 
+     @Test
+-    public void lockoutTimedResetViaCallback() {
++    public void lockoutTimedIgnoredViaCallback() {
+         setLockoutTimed();
+ 
+         mHidlToAidlSensorAdapter.getLazySession().get().getHalSessionCallback().onLockoutCleared();
+         mLooper.dispatchAll();
+ 
+-        verify(mLockoutResetDispatcherForSensor, times(2)).notifyLockoutResetCallbacks(eq(
+-                SENSOR_ID));
+         assertThat(mHidlToAidlSensorAdapter.getLockoutTracker(false /* forAuth */)
+-                .getLockoutModeForUser(USER_ID)).isEqualTo(LockoutTracker.LOCKOUT_NONE);
+-        verify(mAuthSessionCoordinator).resetLockoutFor(eq(USER_ID), anyInt(), anyLong());
++                .getLockoutModeForUser(USER_ID)).isEqualTo(LockoutTracker.LOCKOUT_PERMANENT);
++        verify(mAuthSessionCoordinator, never()).resetLockoutFor(anyInt(), anyInt(), anyLong());
+     }
+ 
+     @Test
+-    public void lockoutPermanentResetViaCallback() {
++    public void lockoutIgnoredViaCallback() {
+         setLockoutPermanent();
+ 
+         mHidlToAidlSensorAdapter.getLazySession().get().getHalSessionCallback().onLockoutCleared();
+         mLooper.dispatchAll();
+-
+-        verify(mLockoutResetDispatcherForSensor, times(2)).notifyLockoutResetCallbacks(eq(
+-                SENSOR_ID));
++        // Lockout resets should only be done through framework code
+         assertThat(mHidlToAidlSensorAdapter.getLockoutTracker(false /* forAuth */)
+-                .getLockoutModeForUser(USER_ID)).isEqualTo(LockoutTracker.LOCKOUT_NONE);
+-        verify(mAuthSessionCoordinator).resetLockoutFor(eq(USER_ID), anyInt(), anyLong());
++                .getLockoutModeForUser(USER_ID)).isEqualTo(LockoutTracker.LOCKOUT_PERMANENT);
++        verify(mAuthSessionCoordinator, never()).resetLockoutFor(anyInt(), anyInt(), anyLong());
+     }
+ 
+     @Test
+@@ -257,7 +254,8 @@ public class HidlToAidlSensorAdapterTest {
+                     .addFailedAttemptForUser(USER_ID);
+         }
+ 
++        // Not allowing timed temporary lockouts
+         assertThat(mHidlToAidlSensorAdapter.getLockoutTracker(false /* forAuth */)
+-                .getLockoutModeForUser(USER_ID)).isEqualTo(LockoutTracker.LOCKOUT_TIMED);
++                .getLockoutModeForUser(USER_ID)).isEqualTo(LockoutTracker.LOCKOUT_PERMANENT);
+     }
+ }
+-- 
+2.43.0
+

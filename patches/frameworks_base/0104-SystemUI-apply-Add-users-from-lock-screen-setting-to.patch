@@ -1,0 +1,28 @@
+From 231a7d7232ca555c8046a92f1afa1f441fa8f36a Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Fri, 23 Jun 2023 10:49:32 +0300
+Subject: [PATCH 104/110] SystemUI: apply "Add users from lock screen" setting
+ to guest users
+
+---
+ .../systemui/user/domain/interactor/UserSwitcherInteractor.kt | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/packages/SystemUI/src/com/android/systemui/user/domain/interactor/UserSwitcherInteractor.kt b/packages/SystemUI/src/com/android/systemui/user/domain/interactor/UserSwitcherInteractor.kt
+index df63af8d33..3c4672b3ab 100644
+--- a/packages/SystemUI/src/com/android/systemui/user/domain/interactor/UserSwitcherInteractor.kt
++++ b/packages/SystemUI/src/com/android/systemui/user/domain/interactor/UserSwitcherInteractor.kt
+@@ -768,6 +768,10 @@ constructor(
+         settings: UserSwitcherSettingsModel,
+         canAccessUserSwitcher: Boolean,
+     ): Boolean {
++        if (!settings.isAddUsersFromLockscreen) {
++            return false
++        }
++
+         return guestUserInteractor.isGuestUserAutoCreated ||
+             UserActionsUtil.canCreateGuest(
+                 manager,
+-- 
+2.43.0
+

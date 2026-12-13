@@ -1,0 +1,47 @@
+From 6e1a296823bf90c319afc93442413d17c9e3da7e Mon Sep 17 00:00:00 2001
+From: Fred Underwood <underwoodfred@proton.me>
+Date: Sat, 21 Dec 2024 16:22:59 +1000
+Subject: [PATCH 102/110] prevent recycling user IDs
+
+---
+ .../java/com/android/server/pm/UserManagerService.java | 10 +++-------
+ 1 file changed, 3 insertions(+), 7 deletions(-)
+
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index cbaab6f19e..757f187660 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -260,8 +260,6 @@ public class UserManagerService extends IUserManager.Stub {
+     // For Multiple Users on Multiple Displays
+     static final boolean DBG_MUMD = false; // DO NOT SUBMIT WITH TRUE
+     private static final boolean DBG_WITH_STACKTRACE = false; // DO NOT SUBMIT WITH TRUE
+-    // Can be used for manual testing of id recycling
+-    private static final boolean RELEASE_DELETED_USER_ID = false; // DO NOT SUBMIT WITH TRUE
+ 
+     private static final String TAG_NAME = "name";
+     private static final String TAG_ACCOUNT = "account";
+@@ -7454,11 +7452,6 @@ public class UserManagerService extends IUserManager.Stub {
+         // Remove user file(s)
+         getUserFile(userId).delete();
+         updateUserIds();
+-        if (RELEASE_DELETED_USER_ID) {
+-            synchronized (mUsersLock) {
+-                mRemovingUserIds.delete(userId);
+-            }
+-        }
+     }
+ 
+     /**
+@@ -8022,6 +8015,9 @@ public class UserManagerService extends IUserManager.Stub {
+             if (nextId >= 0) {
+                 return nextId;
+             }
++            if (true) {
++                throw new IllegalStateException("Recycling user IDs is not allowed!");
++            }
+             // All ids up to MAX_USER_ID were used. Remove all mRemovingUserIds,
+             // except most recently removed
+             if (mRemovingUserIds.size() > 0) {
+-- 
+2.43.0
+
