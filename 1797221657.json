@@ -1,0 +1,19 @@
+[
+  {
+    "datetime": 1797227823,
+    "type": "UNOFFICIAL",
+    "version": "24.0",
+    "files": [
+      {
+        "filename": "lineage-24.0-20261214-UNOFFICIAL-cancunf-incr-1797221657-signed.zip",
+        "sha256": "f4a3189c8fc47c61a4448c317cee1d0d95c3985a5012f1927ddf07093e156003",
+        "size": 128168885,
+        "url": "https://github.com/coffeegrind123/cancunf-lineage24-hardened/releases/download/cancunf-1797227823/lineage-24.0-20261214-UNOFFICIAL-cancunf-incr-1797221657-signed.zip",
+        "os_sdk_level": 37,
+        "os_patch_level": "2026-11-01",
+        "ota_property_files": "payload_metadata.bin:5608:275117,payload.bin:5608:128160087,payload_properties.txt:128165753:155,apex_info.pb:3100:1702,care_map.pb:4849:712,metadata:69:810,metadata.pb:947:2105",
+        "pre_build_incremental": "1797221657"
+      }
+    ]
+  }
+]
