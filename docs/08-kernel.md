@@ -4,7 +4,7 @@
 
 Both started as GitHub forks and became standalone repos on 2026-12-13, under the same names. They carry only our branches; DragonHeart's and YAAP's other branches stay in their own repos. "Fork" in the records below means the kernel repo.
 
-**Kernel commit IDs changed on 2026-12-14.** The 50 commits on `android12-5.10` after Cyber Knight's last one (`b61eab4add71`) were re-attributed: the committer is now coffeegrind123 on all of them, and so is the author on the 6 that had our placeholder author (`lineage-build`). Every other author (Daniel Micay, Kees Cook and others whose commits were ported) is unchanged, as are every tree, message and date; Google's merged history is untouched. The IDs in this document are the new ones. The prebuilts repo's commit messages still cite the old ones: see [Old kernel commit IDs](#old-kernel-commit-ids) at the end.
+**Kernel commit IDs changed on 2026-12-14.** The 50 commits on `android12-5.10` after Cyber Knight's last one (`b61eab4add71`) were re-attributed: the committer is now coffeegrind123 on all of them, and so is the author on the 6 that had our placeholder author (`lineage-build`). Every other author (Daniel Micay, Kees Cook and others whose commits were ported) is unchanged, as are every tree, message and date; Google's merged history is untouched. The prebuilts repo's 18 commits from 2026-11-29 on were re-attributed the same day (author and committer coffeegrind123; they had the placeholder for both), and the kernel IDs in their messages were changed to the new ones; trees and dates are unchanged. The IDs in this document are the new ones of both repos. The old kernel IDs are listed in [Old kernel commit IDs](#old-kernel-commit-ids) at the end, with the old prebuilt IDs.
 
 ## Why
 
@@ -138,7 +138,7 @@ YAAP's shipped modules import neither, so its build had these two debug options 
   - Suspend and resume with the cable out (over Wi-Fi adb): 78 s2idle suspend cycles in 90 s with the screen off, 2 attempts aborted by a wakeup with no failing device recorded, and screen, Wi-Fi and adb back after wake.
   - Bluetooth (2026-11-29, build 28, release variant): turned on, a discovery scan found 3 nearby devices, no `WMT`/BT errors in `dmesg`.
   - Not yet checked: fingerprint enrolment, a long soak.
-- **In use:** the local manifest points `device/motorola/cancunf-kernel` at branch `cancunf-lineage24` of our fork of YAAP's prebuilt repo, commit `960dba3` (this kernel; since build 29, `17a221a`, see Google merge 1 below). Rebuild with `build/kernel.sh && build/kernel.sh package`, then commit `/lin/kernel/prebuilt` to that branch. The three options are turned off by `build/kernel.sh`; the fork's defconfig is unchanged.
+- **In use:** the local manifest points `device/motorola/cancunf-kernel` at branch `cancunf-lineage24` of our fork of YAAP's prebuilt repo, commit `960dba3` (this kernel; since build 29, `4896140`, see Google merge 1 below). Rebuild with `build/kernel.sh && build/kernel.sh package`, then commit `/lin/kernel/prebuilt` to that branch. The three options are turned off by `build/kernel.sh`; the fork's defconfig is unchanged.
 - **The earlier "0 missing symbols" check was the wrong check:** it compared YAAP's modules with everything our build exports (all 573 modules), not the modules we ship with each other.
 - **`fastboot boot` isn't available:** Moto's bootloader answers "command is not implemented!" (tried 2026-11-29 with build 27's boot.img). So a kernel can't be tried once without installing it into a slot.
 - **Outputs:** `Image.gz`, `dtb`, `dtbo.img`, `vendor_dlkm` modules, and the `vendor_boot` dlkm cpio. These go into our own fork of `device_motorola_cancunf-kernel`, which the local manifest then points at instead of YAAP's.
@@ -166,7 +166,7 @@ YAAP's shipped modules import neither, so its build had these two debug options 
 
 - **Build fix** (`0eeac220ea3f`): the merge brings kernel-wide `MIN()`/`MAX()` in `minmax.h`, which collide with local definitions in DragonHeart's newer lz4 and in `rpmb-mtk`, `GT9966`, `stp_uart` and `swpm_module.h` (`-Werror,-Wmacro-redefined`). Each now does `#undef` first and keeps its own definition. `MFLAGS=-k build/kernel.sh` listed them all in one run.
 - **Build trap:** stopping the build container (`docker stop`) mid-genksyms left an empty `net/ipv4/fib_rules.o.symversions`, which the next run took as up to date, and vmlinux failed to link (`R_AARCH64_ABS32 ... __crc___fib_lookup`). After a stopped build, delete any empty `*.symversions` whose object exports symbols.
-- Result: `5.10.272-DragonHeart`, every shipped module built (`MODULES MISSING: 0`), symbol closure clean. Fork `android12-5.10` at `0eeac220ea3f`; prebuilt fork commit `17a221a`.
+- Result: `5.10.272-DragonHeart`, every shipped module built (`MODULES MISSING: 0`), symbol closure clean. Fork `android12-5.10` at `0eeac220ea3f`; prebuilt fork commit `4896140`.
 - **Boot test (2026-11-30): build 29** (`1795987518`, release variant) installed in slot A through the Updater, booted in 52 s with no pstore panic record. Against build 28:
   - the same 321 loaded modules; the same running services apart from two first-boot jobs (`apexd`, `dexopt_chroot_setup`);
   - kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports;
@@ -242,7 +242,7 @@ On every system call the kernel stack now starts at a random offset (6 bits, 16-
   - build 30: 1000 samples, **64 distinct offsets** (6 bits), -912 to +96 bytes from the first sample;
   - control, build 29: 1000 samples, 1 distinct offset (all 0). Build 29's `lkdtm.ko` is the same module with its import CRCs rewritten for build 29, computed by genksyms over build 29's source; the method matched all 61 CRCs that build 29's own modules carry.
 - **Boot test: build 30** (`1796036485`, release) in slot B, back on adb 70 s after reboot, no pstore panic record. Against build 29: the same 321 modules; services the same apart from first-boot `apexd`/`artd`; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras and a Moto Camera photo; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found 4 devices. The suspend test was skipped for this build at the owner's call.
-- Fork `android12-5.10` at `b087a04a68be`; prebuilt fork commit `d2cc1cf`.
+- Fork `android12-5.10` at `b087a04a68be`; prebuilt fork commit `e5c8bfc`.
 
 ### Hardening 2 (2026-11-30): zero memory on free, and in early boot
 
@@ -265,7 +265,7 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
   - Boot: zeroing runs at 10.5 GB/s in the kernel (`freecheck zero_mb`), and the phone has 3.6 GB of RAM. Each boot pass over free memory costs about 0.35 s and there are two (early, then `memblock_free_all`), about 0.7 s in total. Both run before the kernel clock starts, so only wall time shows them. Build 31 plain reboots: adb back in 37.5 / 38.1 / 39.5 s, boot completed in 50.5 / 76.2 / 51.8 s. There is no build 30 figure on the same footing: its 70 s was a first boot after an OTA, and the slots weren't switched just to measure.
   - Unpinned runs of one build differed by 17% depending on which core ran the loop, which is why the benchmark is pinned.
 - **Boot test: build 31** (`1796048360`, release) in slot A, back on adb 90 s after the install reboot (a first boot after an OTA), no pstore panic record. `kcheck.sh check` against build 30: the same 321 modules; services the same apart from first-boot `artd`; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras and a Moto Camera photo; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth found 5 devices. Five more reboots during the cost tests were clean. Suspend not run.
-- Fork `android12-5.10` at `5877ec714bd8`; prebuilt fork commit `d870db4`.
+- Fork `android12-5.10` at `5877ec714bd8`; prebuilt fork commit `ac69648`.
 
 ### Hardening 3 (2026-11-30): BPF JIT constant blinding by default
 
@@ -285,7 +285,7 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
   - Wi-Fi: a 50 MB HTTPS download ran at 2.6 MB/s on the phone, the same as from the build host to the same server. The internet connection caps it, so it can't show a per-packet difference; the phone had 741% of 800% CPU idle during it. Netd's per-packet programs run a fraction of their instructions per packet, so the added cost is a few nanoseconds per packet.
   - Program load: a one-off blinding pass at boot; adb was back 42 s after the install reboot.
 - **Boot test: build 32** (`1796059610`, release) in slot B, back on adb 42 s after the install reboot, with no pstore panic record (`pmsg` only). `kcheck.sh check` against build 31: the same 321 modules; services the same apart from first-boot `apexd` and `artd`; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth found 2 devices. **Suspend** with the cable out: 517 suspend cycles and 11 aborts (last `alarmtimer`, as on build 29) in the first 9 minutes, no kernel reports.
-- Fork `android12-5.10` at `495e99bc5223`; prebuilt fork commit `dced875`.
+- Fork `android12-5.10` at `495e99bc5223`; prebuilt fork commit `67a715a`.
 
 ### Hardening 4 (2026-11-30): no line-discipline autoload
 
@@ -301,7 +301,7 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
   - **build 33, `ldisc_autoload` = 0 (the new default): `EPERM`, 0 calls**; N_NULL succeeds. Flipping the sysctl to 1 on build 33 brings back `EINVAL` and 5 calls, the positive control for the probe. Output in `port/ldisccheck-b33.txt`.
 - **Cost:** none. Only `TIOCSETD` to an unregistered ldisc takes the changed path. `n_hci` (Bluetooth) and `n_mtkstp` (connsys: Wi-Fi, GNSS) register without autoload, and `/proc/tty/ldiscs` is unchanged.
 - **Boot test: build 33** (`1796069674`, release) in slot A, with no pstore panic record. `kcheck.sh check` against build 32: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device. GNSS: GPSTest tracked Galileo and BeiDou satellites with SNR indoors. Suspend with the cable out: 69 cycles and 2 aborts (`alarmtimer`) in 5 minutes of screen-off, no kernel reports.
-- Fork `android12-5.10` at `e64df6de8ddf`; prebuilt fork commit `9c02d03`.
+- Fork `android12-5.10` at `e64df6de8ddf`; prebuilt fork commit `8b3cc8a`.
 
 ### Hardening 5 (2026-12-01): no binfmt_misc
 
@@ -312,7 +312,7 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
 - **Proof on the phone** (as root): build 33 lists `binfmt_misc` in `/proc/filesystems` and `mount -t binfmt_misc none <dir>` succeeds, showing `register` and `status`. Build 34 lists no `binfmt_misc`, the mount fails with `ENODEV` ("No such device"), and `/proc/sys/fs/binfmt_misc` does not exist. Output in `port/binfmtcheck-b33.txt`, `binfmtcheck-b34.txt`.
 - **Cost:** none.
 - **Boot test: build 34** (`1796108828`, release) in slot B, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device.
-- Fork `android12-5.10` at `1a714712f4f0`; prebuilt fork commit `bc3310b`.
+- Fork `android12-5.10` at `1a714712f4f0`; prebuilt fork commit `f8fc4d1`.
 
 ### Hardening 6 (2026-12-01): no TIPC
 
@@ -325,7 +325,7 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
 - **Proof on the phone** (`lineage-build/port/tipccheck/tipccheck.c`, a static no-libc binary, run as root): build 34 opens `AF_TIPC` sockets of all four types (RDM, SEQPACKET, STREAM, DGRAM); build 35 gets `EAFNOSUPPORT` for each, and TIPC is gone from `/proc/net/protocols`. The `AF_INET` control opens on both. Output in `port/tipccheck-b34.txt`, `tipccheck-b35.txt`.
 - **Cost:** none.
 - **Boot test: build 35** (`1796114186`, release) in slot A, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device.
-- Fork `android12-5.10` at `8547dfed716a`; prebuilt fork commit `dda2294`.
+- Fork `android12-5.10` at `8547dfed716a`; prebuilt fork commit `caccbb2`.
 
 ### Hardening 7 (2026-12-01): restricted sysrq
 
@@ -339,7 +339,7 @@ The kernel's magic sysrq keys now start disabled (mask 0 instead of 1), serial-c
 - **Cost:** none.
 - **Boot test: build 36** (`1796122421`, release) in slot B, with no pstore panic record. `kcheck.sh check` against build 33 after a plain reboot: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device.
 - **Seen on the first boot after the OTA, not caused by this change** (userspace is the same as build 35's): `system_server` aborted once in `StorageManagerService.isHevcDecoderSupported()` -> `MediaCodecList`, with `IllegalArgumentException: lower must be less than or equal to upper` from `VideoCapabilities` parsing, and the runtime restarted (Bluetooth's restart then aborted in HCI init). It did not recur on a plain reboot then; it recurred on build 52's second boot (docs/05 "A1"), so it is intermittent; fixed in build 53 (docs/05 "Boot-time codec abort"). Separately, GMS 26.40.32 (unchanged since 2026-11-16) crashes in a background worker on `NetworkMonitorImpl.onAvailable`, because it calls `sendBroadcastAsUser` for user -1 (`USER_ALL`), which GmsCompat didn't redirect. Root cause found later the same day: GmsCompat was off on every boot that loaded GMS from the package parser cache, since 2026-11-29 or earlier, not caused by any kernel build; fixed in build 39 (docs/06 "Fixed: GmsCompat off ...").
-- Fork `android12-5.10` at `2c6e152bf8ab`; prebuilt fork commit `d382b13`.
+- Fork `android12-5.10` at `2c6e152bf8ab`; prebuilt fork commit `7279461`.
 
 ### Hardening 8 (2026-12-01): no memory hotplug, randomized linear map
 
@@ -353,7 +353,7 @@ The kernel's magic sysrq keys now start disabled (mask 0 instead of 1), serial-c
 - **pstore still works:** ramoops sits at a fixed physical address (`0x48090000`), mapped with `ioremap`, so the linear map moving doesn't affect it; the three plain reboots each kept `console-ramoops-0` and `pmsg-ramoops-0`. The first boot after the install had an empty `/sys/fs/pstore` (build 36's first boot did have records); not seen again.
 - **Boot test: build 37** (`1796128521`, release) in slot A, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device (run once the owner unlocked: on a locked phone the pairing screen stays behind the keyguard and no scan runs). The GMS crashes from build 36 show up here too (fixed in build 39, docs/06).
 - Installed with the phone locked: `update_engine_client --update --payload=file:///data/ota_package/update.zip --offset=<payload.bin offset> --size=<size> --headers="<payload_properties.txt>"` as root. Without `--update` the client exits 0 in a few ms and does nothing. update_engine logs to `/data/misc/update_engine_log/`, not to logcat. It is about 4 times slower while the phone dozes; `svc power stayon true` plus a wake key fixes that.
-- Fork `android12-5.10` at `14c7551701d4`; prebuilt fork commit `6f50b1f`.
+- Fork `android12-5.10` at `14c7551701d4`; prebuilt fork commit `dab107d`.
 
 ### Hardening 9 (2026-12-01): maximum mmap and stack randomization from boot
 
@@ -373,7 +373,7 @@ Two changes. `ARCH_MMAP_RND_BITS` goes from 18 to 24 and `ARCH_MMAP_RND_COMPAT_B
   On build 37 the sysctls were already 24/16, yet exec'd stacks stayed inside the old fixed masks. Output in `port/stackcheck-b37.txt`, `stackcheck-b38.txt` (the third build 38 boot sample was lost when the Windows adb server exited; see below).
 - **Cost:** none measured; the mmap base moves down by up to 64 GiB more to leave room for the stack range, out of a 512 GiB address space.
 - **Boot test: build 38** (`1796141746`, release) in slot B, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports (only Trustonic `DEBUG:` lines); functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth on. The crash buffer holds the GmsCompat crashes fixed in build 39 (docs/06 "Fixed: GmsCompat off ...").
-- Fork `android12-5.10` at `446a3cd870c2`; prebuilt fork commit `f83b0b8`. Build 38 was not published: build 39 (`1796144789`, the same kernel plus the GmsCompat parser-cache fix, docs/06) shipped it.
+- Fork `android12-5.10` at `446a3cd870c2`; prebuilt fork commit `36ce7ea`. Build 38 was not published: build 39 (`1796144789`, the same kernel plus the GmsCompat parser-cache fix, docs/06) shipped it.
 
 ### Hardening 10 (2026-12-01): credential and scatterlist checks
 
@@ -389,7 +389,7 @@ Two debug options that GrapheneOS ships turned on, because they catch memory cor
 - **Proof, `DEBUG_SG`** (`lineage-build/port/bugtable.py <vmlinux> scatterlist.h`, from the vmlinux, since a runtime trip would panic). It counts `__bug_table` entries (`GENERIC_BUG_RELATIVE_POINTERS` and `DEBUG_BUGVERBOSE` record file and line for each) by source line. Build 39: 37 sites, all at `scatterlist.h:95` (the always-on alignment check). Build 40: 252 sites, the same 37 plus 80 at line 97 (`sg_assign_page`), 104 at line 127 (`sg_page`) and 31 at line 143 (`sg_set_buf`). Output in `port/sgcheck-b39.txt`, `sgcheck-b40.txt`. No driver tripped a check during boot or `kcheck` (storage, USB, Wi-Fi, camera, crypto, modem all use scatterlists).
 - **Cost:** not measured. `DEBUG_CREDENTIALS` adds atomic subscriber updates and a magic compare to each credential change and to exec, exit and `open`; `DEBUG_SG` adds a compare and branch per scatterlist helper. No runtime switch exists for an A/B on one kernel.
 - **Boot test: build 40** (`1796154416`, release) in slot B, first boot in 42 s, no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same (`apexd` still running on the first boot); kernel log free of panic, CFI, UBSAN, KASAN, KFENCE and `CRED:` reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth on; empty crash buffer; GmsCompat process up.
-- Fork `android12-5.10` at `febfa52e3a20`; prebuilt fork commit `5d0db22`.
+- Fork `android12-5.10` at `febfa52e3a20`; prebuilt fork commit `2f0d0ea`.
 
 ### Hardening 11 (2026-12-02): slab canaries
 
@@ -406,7 +406,7 @@ Every SLUB object gets an 8-byte canary right after it (after the free pointer w
 - **Cost, memory: about 110 MiB more slab.** The 8 bytes alone would be small. But 5.10 aligns every power-of-two kmalloc cache to its own size (`create_boot_cache()`: `kmalloc(4096)` must be page-aligned), so object plus canary rounds up to the next power of two: kmalloc-128 now takes 256 bytes per object, kmalloc-4k 8192. GrapheneOS's 6.1 tree has the same rule, so their kernels pay this too. `port/slabcost.py` packs build 40's live objects (after 9 h 51 min of uptime) with build 41's layout: 309 → 420 MiB, **+110.6 MiB (+36%)**. kmalloc-4k accounts for +53 MiB, kmalloc-128 for +23 MiB, the other kmalloc caches for +22 MiB, and the 8 bytes in every other cache for the rest. That is 3% of this phone's 3.6 GB. Build 41 already had 389 MB of slab 4 minutes after boot; build 40 had 347 MB after 9 h 51 min. Dropping the alignment for kmalloc would save most of it, but drivers rely on it, so it stays.
 - **Cost, time** (`bench:200000`, 200,000 alloc+free pairs pinned to cpu7, two runs each): private 64-byte cache 84.1/85.8 ns → 86.2/88.7 ns (+3%); `kmalloc(64)` 84.5/84.5 → 90.6/96.1 ns (+7 to 14%). For kmalloc, `init_on_free` now also zeroes the larger padding.
 - **Boot test: build 41** (`1796196197`, release) in slot A, adb back 73 s after an OTA reboot, plain reboot 36 s. `kcheck.sh check` against build 33: the same 321 modules, services the same (`apexd` running on the first boot), kernel log free of panic, CFI, UBSAN, KASAN, KFENCE and `CRED:` reports. functionfs, Wi-Fi, 3 cameras, modem, 12 input devices and GPU all checked. Fingerprint: 0 HAL deaths. Bluetooth on, crash buffer empty.
-- Fork `android12-5.10` at `424a400cf2b5`; prebuilt fork commit `850e247`.
+- Fork `android12-5.10` at `424a400cf2b5`; prebuilt fork commit `e358330`.
 
 ### Hardening 12 (2026-12-02): read-only after boot: softirq table, slab state, sysctl bounds
 
@@ -425,7 +425,7 @@ Variables that are set during boot and never written again move into `.data..ro_
   - Output in `port/rocheck-b41.txt`, `rocheck-b42.txt`.
 - **Cost:** none measurable. The variables only change section; `softirq_vec` now starts on its own page (`__aligned(PAGE_SIZE)` in place of cache-line alignment).
 - **Boot test: build 42** (`1796205546`, release) in slot B, adb back 53 s after the OTA reboot, plain reboot 41 s, no panic record of its own. pstore held build 41's nine oopses from the test run, which shows that pstore keeps oopses as well as panics. `kcheck.sh check` against build 33: the same 321 modules and services; kernel log clean; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; empty crash buffer. Its kernel-log pattern used to match the `BUG:` in Trustonic's `DEBUG:` lines (logged at each PIN unlock); it now looks for `[^E]BUG:` and `kernel BUG at`.
-- Fork `android12-5.10` at `cc279ab6a08c`; prebuilt fork commit `806ff52`.
+- Fork `android12-5.10` at `cc279ab6a08c`; prebuilt fork commit `970f10f`.
 
 ### Hardening 13 (2026-12-02): randomized low bits of the heap start and the argument block
 
@@ -442,7 +442,7 @@ Stock 5.10 randomizes where a new process's `brk` heap starts (within 1 GiB, 32 
   - Output in `port/brkcheck-b42.txt`, `brkcheck-b43.txt`.
 - **Cost:** none measurable; a few random bytes per exec.
 - **Boot test: build 43** (`1796215254`, release) in slot A, adb back 61 s after the OTA reboot, no panic record of its own (pstore still held build 42's nine `rocheck` faults). `kcheck.sh check` against build 33: the same 321 modules and services, kernel log clean. functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
-- Fork `android12-5.10` at `4950a9c3bf8d`; prebuilt fork commit `0ed01fd`.
+- Fork `android12-5.10` at `4950a9c3bf8d`; prebuilt fork commit `312d7b0`.
 
 ### Hardening 14 (2026-12-02): verify that freed pages stay zero
 
@@ -458,7 +458,7 @@ With `init_on_free` (hardening 2), every page is zeroed when it is freed. Now ev
   - No false positives: a clean boot, `kcheck`, and a DMA stress with the camera previewing (an active camera client) for 20 s, a 15 s `screenrecord` (GPU and video encoder, 16 MB written) and a 50 MB Wi-Fi download produced no BUG.
 - **Cost:** the check reads every allocated page. In isolation (`bench`, 100,000 alloc+free pairs, pinned to cpu7) an order-0 pair goes from 133 to 395 ns and an order-3 pair from 543 to 2615 ns, so about 262 ns per page verified while the page is still in cache. In real work it's much less. `freebench.sh` (two runs: 3000 fork+exec, a 512 MiB `dd`, a Settings cold start) allocated 3.24 million pages in 64 s (`/proc/vmstat pgalloc_*`, which counts pages). At 262 ns each that's 0.85 s, **about 1.5%** of the work; up to about 2.5% if the pages being checked have gone cold in DRAM. There's no runtime switch for a same-kernel A/B: turning `init_on_free` off also turns allocation-time zeroing back on.
 - **Boot test: build 44** (`1796221647`, release) in slot B, adb back 41 s after the OTA reboot, kernel log clean. `kcheck.sh check` against build 33: the same 321 modules and services; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
-- Fork `android12-5.10` at `9b015f76b66b`; prebuilt fork commit `888f452`.
+- Fork `android12-5.10` at `9b015f76b66b`; prebuilt fork commit `a0b2341`.
 
 ### Hardening 15 (2026-12-02): corruption reports stop the kernel: wrong-cache frees and KFENCE
 
@@ -474,7 +474,7 @@ With `init_on_free` (hardening 2), every page is zeroed when it is freed. Now ev
   - Output in `port/datacheck-b44.txt`, `datacheck-b45.txt`, `datacheck-b45-dmesg.txt`.
 - **Cost:** none; both paths run only after corruption has been detected.
 - **Boot test: build 45** (`1796226872`, release) in slot A, adb back 52 s after the OTA reboot, kernel log clean. `kcheck.sh check` against build 33: the same 321 modules and services; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
-- Fork `android12-5.10` at `43170141025c`; prebuilt fork commit `156cb45`.
+- Fork `android12-5.10` at `43170141025c`; prebuilt fork commit `bfe3b71`.
 
 ### Hardening 16 (2026-12-05): forced module signing
 
@@ -492,7 +492,7 @@ The kernel now loads only modules signed with our key. An unsigned module, one s
   - Output in `port/sigcheck-b45.txt`, `sigcheck-b47.txt`.
 - **Cost:** none measurable. Build 47's first boot after the OTA reached `boot_completed` in 51 s (first boots usually take 70 to 90 s).
 - **Boot test: build 47** (`1796481062`, release) in slot B. `kcheck.sh check` against build 33: the same 321 modules and services; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
-- Fork `android12-5.10` at `7d93027cf3cc`; prebuilt fork commit `7c4caec`.
+- Fork `android12-5.10` at `7d93027cf3cc`; prebuilt fork commit `99d1bd9`.
 
 ### Hardening 17 (2026-12-06): lockdown LSM, confidentiality mode
 
@@ -509,7 +509,7 @@ The kernel is now locked down in confidentiality mode for its whole life after e
   - Output in `port/lockcheck-b47.txt`, `lockcheck-b49diag-runtime.txt`, `lockcheck-b50diag.txt`, `lockcheck-b51.txt`, `sigcheck-b51.txt`, `lockdown-b51-services.txt`.
 - **Cost:** none measurable; build 51's first boot after the OTA reached `boot_completed` in 41 s. Every vendor_dlkm module is byte-identical to build 47's.
 - **Boot test: build 51** (`1796509145`, release) in slot A. `kcheck.sh check` against build 33: the same 321 modules and services; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty. BPF pins match build 47 except memevents. Build 50's first boot after its OTA had one `mediaswcodec` SIGSEGV while the codec list was being regenerated; it did not recur on a plain reboot or on build 51.
-- Fork `android12-5.10` at `ab32f5854da5`; prebuilt fork commit `9a6c464`.
+- Fork `android12-5.10` at `ab32f5854da5`; prebuilt fork commit `a697d72`.
 
 ## Each release cycle
 
@@ -528,7 +528,7 @@ This is part of step 3 in [07-maintenance.md](07-maintenance.md).
 
 ## Old kernel commit IDs
 
-Before the re-attribution of 2026-12-14 (see the top), in branch order. The prebuilts repo's commit messages up to build 65 cite the old IDs.
+Before the re-attribution of 2026-12-14 (see the top), in branch order.
 
 | Old | New |
 |---|---|
@@ -582,3 +582,26 @@ Before the re-attribution of 2026-12-14 (see the top), in branch order. The preb
 | `376f0e432d42` | `43170141025c` |
 | `8e3bc1c47449` | `7d93027cf3cc` |
 | `a5449b8dc310` | `ab32f5854da5` |
+
+Prebuilts repo (`device_motorola_cancunf-kernel`, branch `cancunf-lineage24`):
+
+| Old | New |
+|---|---|
+| `17a221a` | `4896140` |
+| `d2cc1cf` | `e5c8bfc` |
+| `d870db4` | `ac69648` |
+| `dced875` | `67a715a` |
+| `9c02d03` | `8b3cc8a` |
+| `bc3310b` | `f8fc4d1` |
+| `dda2294` | `caccbb2` |
+| `d382b13` | `7279461` |
+| `6f50b1f` | `dab107d` |
+| `f83b0b8` | `36ce7ea` |
+| `5d0db22` | `2f0d0ea` |
+| `850e247` | `e358330` |
+| `806ff52` | `970f10f` |
+| `0ed01fd` | `312d7b0` |
+| `888f452` | `a0b2341` |
+| `156cb45` | `bfe3b71` |
+| `7c4caec` | `99d1bd9` |
+| `9a6c464` | `a697d72` |
