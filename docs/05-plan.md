@@ -94,7 +94,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 6. **Package and install policy:** no instant apps (`95c91062dd`, `fd7b6f613f`, `4da0677884`), no APEX installs on user builds (`08bf41150e`), no adoptable storage (`f2da58ac5d`, vold `f51adc0`), fs-verity and boot-time checks for system package updates (`4c1074e998`, `52a602f010`, `a0f5e8629f`, `b2694253a3`), no pre-approved PackageInstaller sessions (`9533d6788f`), app visibility filtering can't be turned off (`74da4841bc`), the install confirmation can't be dismissed by a tap outside (`53f67148b8`). **Done (build 62)**, see [B6](#b6-package-and-install-policy-2026-12-13-build-62) below.
 7. **Users and lock screen:** user IDs never recycled (`e26ffb9c81`), no "add users when locked" (`50e29c78c2`), biometric lockouts permanent until the PIN (`d5fa5efe26`, `4d07ea5dbe`), maximum password length 128 (`e0db6b0e3c`), secrets hidden on the lock screen by default (`95bab9ddc6`), garbage collection after locking (`39b7f08b53`). **Done (build 63)**, see [B7](#b7-users-and-lock-screen-2026-12-13-build-63) below. (This list first also cited `3dcd551918` for the lock screen; that commit is a Vanadium package workaround and isn't part of this item.)
 8. **Privacy defaults:** `Build.SERIAL` always `UNKNOWN` (`1f613a1092`), no build fingerprint in screenshot EXIF (`fd4e55e418`), no IMSI or phone number to SUPL servers (`bd75ca83e6`), no automatic location grant to browsers (`a29a80b980`, Permission `638eea6b0`), no DHCP hostname by default (Wifi `7ffb1ae38a`), no unprivileged hardware keepalives (`8bb84f6b32`, Connectivity `6ab5be47d4`). **Done (build 64)**, see [B8](#b8-privacy-defaults-2026-12-13-build-64) below.
-9. **Dialog and caller checks:** delayed Allow buttons in the USB debugging, runtime permission and device admin dialogs (`f9fc573b18`, Permission `f51d118d6`, Settings `a417bd02356`), custom activity animations restricted for third-party apps (`a5e27aed8f`), camera extensions must be a system app (`966ef49ff8`), telephony ignores non-system service packages (`659dca558c`, `830a7630a5`, `0b6797b4f0`, `e9c6f7e5fc`), `persist.adb.tls_server.enable` not persistent (`9ccf5708b`).
+9. **Dialog and caller checks:** delayed Allow buttons in the USB debugging, runtime permission and device admin dialogs (`f9fc573b18`, Permission `f51d118d6`, Settings `a417bd02356`), custom activity animations restricted for third-party apps (`a5e27aed8f`), camera extensions must be a system app (`966ef49ff8`), telephony ignores non-system service packages (`659dca558c`, `830a7630a5`, `0b6797b4f0`, `e9c6f7e5fc`), `persist.adb.tls_server.enable` not persistent (`9ccf5708b`). **Done (build 65) except `9ccf5708b`, held until the reboot-heavy work is done**, see [B9](#b9-dialog-and-caller-checks-2026-12-14-build-65) below.
 
 **C. Features with a settings screen.** A commit series each (framework, Settings, sepolicy), one per build.
 - Auto-reboot after a set time locked (`404b6c1cae`, `system/core` `64779a076`, Settings `b6d2fa09d48`, sepolicy `f508ea338`, `8cb8bfaea`).
@@ -514,6 +514,43 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 - **On the phone:** booted first time (slot `_a`, adb back after 62 s); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on, lockdown `[confidentiality]`); the camera opened; GmsCompat running; no new tombstones. The new test user got ID 23, after build 63's 22: IDs still aren't reused (B7).
 - Build note: SystemUI changed again (0112), so `MEM=8g JOBS=1`: about 4 h, cgroup peak 8 GB, swap peak 17.3 GB.
 
+### B9: dialog and caller checks (2026-12-14, build 65)
+
+**Status: done (build 65, `1797221657`), except `system_core` `9ccf5708b`, held (below).**
+
+- **Patches** (all checked absent by content first; every project replays cleanly from the manifest base):
+
+  | Patch | GrapheneOS commit | Change |
+  |---|---|---|
+  | `frameworks_base` 0116 | `f9fc573b18` | SystemUI's USB debugging dialog: Allow is disabled for its first second |
+  | `packages_modules_Permission` 0004 | `f51d118d6`, **adapted** | the runtime permission dialog: every Allow button is disabled for its first second |
+  | `packages_apps_Settings` 0017 | `a417bd02356` | the device admin dialog: Activate is disabled (and dimmed) for its first second |
+  | `frameworks_base` 0117 | `a5e27aed8f` | a third-party app opening another package's activity can't set custom animations on it (its own activities still can) |
+  | `frameworks_base` 0118 | `966ef49ff8` | the vendor camera extensions package must be a system app |
+  | `frameworks_opt_telephony` 0003-0006 | `659dca558c`, `830a7630a5`, `0b6797b4f0`, `e9c6f7e5fc` | telephony ignores data service, device provisioning, WLAN/WWAN network service and Qualified Networks Service packages that aren't system apps (carrier config can name any package) |
+
+- **What differs here from GrapheneOS:**
+  - **Permission 0004:** GrapheneOS's version builds on its extra permission links commit (`ccbc20f51d`, part of Contact and Storage Scopes, list C, not ported yet). That commit adds a button constant, which makes GrapheneOS's `NEXT_BUTTON` 16 where ours is 15, plus the `mAppPackageName` field and the explicit `GrantPermissionsActivity` import that this patch uses. Ours matches our context, adds the import, and leaves the package name out of a debug log line. The behaviour is GrapheneOS's. The first build attempt failed on the missing field and import.
+  - **Held: `system_core` `9ccf5708b`** (`persist.adb.tls_server.enable` stops persisting, so wireless debugging is off after every reboot). Every test in this project reconnects to the phone over wireless adb after a reboot, so porting it now would cut that off. It waits until the reboot-heavy work is done. GrapheneOS's stated reason is that persistent network adb weakens verified boot. This phone's bootloader stays unlocked with no verified boot of our own, so that reason mostly doesn't apply here, but the change still closes an always-listening adb port (pairing is still required to use it).
+- **Proof:** `lineage-build/port/b9check.sh phone|code TAG`, with a test app (`port/b9check/`, test-only so its device admin can be removed). `dumpsys activity top` takes about 5 s on this phone, too slow to see a 1 s window, so the dialogs are tested by what a tap does. The script waits for the dialog window's `VRI[...]` logcat line, then taps the button a fixed delay later: three fast taps, then one at 2.5 s to show the coordinates are right. The fast delays were the shortest that work on build 64: 0.3 s for the permission dialog, 0.7 s for the device admin dialog (Settings' window takes taps from 0.5 to 0.7 s). Build 64 is the control (`b9check-b64-*.txt`; `b9check-b65-*.txt`):
+
+  | | Build 64 | Build 65 |
+  |---|---|---|
+  | CAMERA dialog, tap "While using the app" 0.3 s after the window | granted 3/3 | refused 3/3 |
+  | the same tap at 2.5 s | granted | granted |
+  | the dialog's debug log | none | each Allow button disabled, then enabled 1.000 s later |
+  | device admin dialog, tap Activate 0.7 s after the window | activated 3/3 | refused 3/3 |
+  | the same tap at 2.5 s | activated | activated |
+  | custom animation from the test app into Settings / into its own activity | (no log either way) | ignored, logged / kept |
+  | `UsbDebuggingActivity.onCreate`: `getButton`, `setEnabled`, `postDelayed` | 0, 0, 0 | 1, 1, 1 |
+  | `CameraExtensionManagerGlobal`: the system-app check | absent | present |
+  | `isSystemPackage` calls in `DataServiceManager`, `AccessNetworksManager`, `NetworkRegistrationManager`, `UiccStateChangedLauncher` | 0 each | 1 each |
+  | Settings `DeviceAdminAdd.delayActivationButton` | absent | present |
+
+  Only the compiled code proves three of them: the USB debugging dialog closes at once without a USB cable ("USB disconnected"), and the phone is on Wi-Fi only; `ro.vendor.camera.extensions.package` is empty on this phone; and there's no SIM for the telephony services.
+- **On the phone:** booted first time (slot `_b`, adb back after 71 s); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on, lockdown `[confidentiality]`); the camera opened; GmsCompat running; no new tombstones.
+- Build note: `MEM=8g JOBS=1` (SystemUI changed). Two attempts were stopped by the VM guard with the build at about 5 GB: another project's containers had filled the zram pool with poorly compressible pages (ratio 1.6). `lineage-build/port/build-retry.sh` now waits for room and retries. Under it, the first try compiled everything (`BUILD rc=0`) but ended during the post-build module-signature check without a guard kill or an error message; the second redid the packaging and finished (`BUILD EXIT 0`, 173 modules, 0 unsigned).
+
 ## Banking
 
 - Play Integrity spoofing goes **into the framework**, so no root is needed:
@@ -546,7 +583,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
    - Boot-time codec abort in `system_server`: **fixed (build 53)**.
    - The VPN lockdown leaks: **done (build 54)**.
    - GrapheneOS's fixes of upstream bugs (the rest of list A): **done (build 55)**.
-   - List B, one item per build: bionic thread layout (build 57), bionic libc internals (build 58), no `brk`/`sbrk` (build 59), kernel mitigations set at boot (build 60), no `execmem` for the zygotes (build 61), package and install policy (build 62), users and lock screen (build 63), privacy defaults (build 64): **done**. Next: B9 (dialog and caller checks), then B5b (GrapheneOS's JIT-off series, then `964dea0a3`).
+   - List B, one item per build: bionic thread layout (build 57), bionic libc internals (build 58), no `brk`/`sbrk` (build 59), kernel mitigations set at boot (build 60), no `execmem` for the zygotes (build 61), package and install policy (build 62), users and lock screen (build 63), privacy defaults (build 64), dialog and caller checks (build 65, one commit held): **done**. Next: B5b (GrapheneOS's JIT-off series, then `964dea0a3`).
 4. **Integrity support** in the framework.
 5. **Calls and SMS end to end** once a SIM is available.
 6. **On-device coding agent with system access.** Details in the section below.

@@ -130,6 +130,7 @@ Later patches fix what the first installs found on the phone, or add features:
 | frameworks/base 0090-0101, vold 0001 | phase 3 B6: package and install policy (build 62); `system/vold` joined `apply-patches.sh` for these ([05-plan.md](05-plan.md#b6-package-and-install-policy-2026-12-13-build-62)) |
 | frameworks/base 0102-0110, Settings 0016 | phase 3 B7: users and lock screen (build 63); 0110 is ours, not GrapheneOS's ([05-plan.md](05-plan.md#b7-users-and-lock-screen-2026-12-13-build-63)) |
 | frameworks/base 0111-0115, Permission 0003, Wifi 0005, Connectivity 0010 | phase 3 B8: privacy defaults (build 64) ([05-plan.md](05-plan.md#b8-privacy-defaults-2026-12-13-build-64)) |
+| frameworks/base 0116-0118, Permission 0004, Settings 0017, opt/telephony 0003-0006 | phase 3 B9: dialog and caller checks (build 65) ([05-plan.md](05-plan.md#b9-dialog-and-caller-checks-2026-12-14-build-65)) |
 | GmsCompat port | phase 2: about 100 GrapheneOS commits in 22 projects plus the GmsCompat, LogViewer and config apps, then GrapheneOS's location stack (NetworkLocation, SUPL/PSDS/geocoder settings, Wi-Fi scan access) ([06-gmscompat-port.md](06-gmscompat-port.md)) |
 
 Binary edits to vendor blobs (renames, `patchelf`) are not stored as patches, because this repo carries no proprietary files. `apply-patches.sh` performs them after the vendor patches, matching what `extract-files.py` would now produce. `BRANCH=<name>` lets a scratch worktree verify the series without moving the live branch: the whole series reproduces the built trees byte for byte.
