@@ -90,7 +90,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 2. **bionic, libc internals:** `__stack_chk_guard` read-only at runtime (`73467ccbb`), zeroed leading canary byte on 64-bit (`4eab7fcea`), XOR-mangled thread-local destructors (`69a6ac460`), `pthread_atfork` handlers in mmap'd, write-protected memory (`5e9626d25`, `123a997e0`), blocking `getrandom` with no urandom fallback (`c77a9aa83`), a real `explicit_bzero` (`e16c6cef0`). **Done (build 58)**, see [B2](#b2-bionic-libc-internals-2026-12-08-build-58) below.
 3. **bionic, no `brk`/`sbrk`** (`6eba97552`): stubs that fail. Check vendor binaries first. **Done (build 59)**, see [B3](#b3-bionic-no-brksbrk-2026-12-12-build-59) below.
 4. **Kernel mitigations set at boot** (`system/core` `9c80b632e`, `3e94915ce`, `d77429885`; sepolicy `70e70a99e`): `protected_symlinks`/`hardlinks`, `protected_fifos`/`regular`, tighter mount permissions. **Done (build 60)**, see [B4](#b4-kernel-mitigations-set-at-boot-2026-12-12-build-60) below.
-5. **SELinux:** no `execmem` for the zygote (`f54b2a7ff`), no `system_server_startup` domain (`964dea0a3`). **`f54b2a7ff` done (build 61); `964dea0a3` follows GrapheneOS's JIT-off series (B5b, after B9)**, see [B5](#b5-selinux-no-execmem-for-the-zygotes-2026-12-13-build-61) below.
+5. **SELinux:** no `execmem` for the zygote (`f54b2a7ff`), no `system_server_startup` domain (`964dea0a3`). **Done: `f54b2a7ff` in build 61, `964dea0a3` with GrapheneOS's JIT-off series in build 66**, see [B5](#b5-selinux-no-execmem-for-the-zygotes-2026-12-13-build-61) and [B5b](#b5b-art-jit-off-then-no-system_server_startup-domain-2026-12-14-build-66) below.
 6. **Package and install policy:** no instant apps (`95c91062dd`, `fd7b6f613f`, `4da0677884`), no APEX installs on user builds (`08bf41150e`), no adoptable storage (`f2da58ac5d`, vold `f51adc0`), fs-verity and boot-time checks for system package updates (`4c1074e998`, `52a602f010`, `a0f5e8629f`, `b2694253a3`), no pre-approved PackageInstaller sessions (`9533d6788f`), app visibility filtering can't be turned off (`74da4841bc`), the install confirmation can't be dismissed by a tap outside (`53f67148b8`). **Done (build 62)**, see [B6](#b6-package-and-install-policy-2026-12-13-build-62) below.
 7. **Users and lock screen:** user IDs never recycled (`e26ffb9c81`), no "add users when locked" (`50e29c78c2`), biometric lockouts permanent until the PIN (`d5fa5efe26`, `4d07ea5dbe`), maximum password length 128 (`e0db6b0e3c`), secrets hidden on the lock screen by default (`95bab9ddc6`), garbage collection after locking (`39b7f08b53`). **Done (build 63)**, see [B7](#b7-users-and-lock-screen-2026-12-13-build-63) below. (This list first also cited `3dcd551918` for the lock screen; that commit is a Vanadium package workaround and isn't part of this item.)
 8. **Privacy defaults:** `Build.SERIAL` always `UNKNOWN` (`1f613a1092`), no build fingerprint in screenshot EXIF (`fd4e55e418`), no IMSI or phone number to SUPL servers (`bd75ca83e6`), no automatic location grant to browsers (`a29a80b980`, Permission `638eea6b0`), no DHCP hostname by default (Wifi `7ffb1ae38a`), no unprivileged hardware keepalives (`8bb84f6b32`, Connectivity `6ab5be47d4`). **Done (build 64)**, see [B8](#b8-privacy-defaults-2026-12-13-build-64) below.
@@ -372,7 +372,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 
 ### B5: SELinux, no execmem for the zygotes (2026-12-13, build 61)
 
-**Status: `f54b2a7ff` done (build 61, `1797112455`). `964dea0a3` not ported: it needs ART JIT off.**
+**Status: `f54b2a7ff` done (build 61, `1797112455`). `964dea0a3` done with GrapheneOS's JIT-off series in build 66, see [B5b](#b5b-art-jit-off-then-no-system_server_startup-domain-2026-12-14-build-66).**
 
 - **Patch:** `system_sepolicy` 0003 = GrapheneOS `f54b2a7ff`: removes `allow { zygote app_zygote webview_zygote } self:process execmem`. All three rules were in our tree; no device, vendor or Lineage policy grants them back (only cuttlefish's, which isn't built). Replays cleanly from the manifest base.
 - **JIT is on in this ROM** (`dalvik.vm.usejit=true`); GrapheneOS's commit message says it doesn't use the ART JIT. So before porting, build 60 was checked for what the zygotes really map: their only executable memory is the shared `memfd:jit-zygote-cache` (a shared file mapping, which SELinux checks as `memfd_file execute`, still allowed), and no zygote, `system_server`, app or WebView renderer holds an anonymous executable mapping. `execmem` was granted but unused.
@@ -551,6 +551,48 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 - **On the phone:** booted first time (slot `_b`, adb back after 71 s); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on, lockdown `[confidentiality]`); the camera opened; GmsCompat running; no new tombstones.
 - Build note: `MEM=8g JOBS=1` (SystemUI changed). Two attempts were stopped by the VM guard with the build at about 5 GB: another project's containers had filled the zram pool with poorly compressible pages (ratio 1.6). `lineage-build/port/build-retry.sh` now waits for room and retries. Under it, the first try compiled everything (`BUILD rc=0`) but ended during the post-build module-signature check without a guard kill or an error message; the second redid the packaging and finished (`BUILD EXIT 0`, 173 modules, 0 unsigned).
 
+### B5b: ART JIT off, then no system_server_startup domain (2026-12-14, build 66)
+
+**Status: done (build 66, `1797227823`).** The owner chose GrapheneOS's approach on 2026-12-13 (see [B5](#b5-selinux-no-execmem-for-the-zygotes-2026-12-13-build-61)).
+
+- **Patches** (all checked absent by content first; every project replays cleanly from the manifest base):
+
+  | Patch | GrapheneOS commit | Change |
+  |---|---|---|
+  | `build_make` 0010 | `5672822155` | `dalvik.vm.usejit=false`: the ART JIT is off |
+  | `build_make` 0011 | `294a9af001` | every on-device dexopt reason compiles with the `speed` filter (all code ahead of time), not `verify` or `speed-profile` |
+  | `build_make` 0012 | `74d9e46e47` | dex preopt is always on: the boot classpath, `system_server` and system apps are compiled when the ROM is built |
+  | `build_make` 0013 | `0e713e9452` | the first boot after an OTA compiles user apps with `speed-profile` and leaves the full `speed` pass to the background job, so it isn't slowed down |
+  | `art` 0003-0011 | `97b9f0b7e0`, `544fee9b5b`, `51c08d8fd7`, `741eacd8bc`, `b1a63cc68e`, `00b5d21ab1`, `7be9bb2105`, `2c1741d06b`, `00f0ae3c98` | no JIT profile saving; ART Service's background dexopt job starts at boot, skips packages already at `speed`, reports its progress, takes per-package compiler filter overrides, runs 2 at a time; pre-reboot dexopt of user apps uses `speed-profile`, and its asynchronous mode is off (marked temporary by GrapheneOS) |
+  | `frameworks_base` 0119 | `8460b94940`, **adapted** | a notification while the background dexopt job runs, and one when it completes ("Tap to restart apps that were optimized") |
+  | `frameworks_base` 0120, 0121 | `4451ddbc93`, `56069b0259` | per-package compiler filter overrides; VPN service apps always `speed` |
+  | `system_sepolicy` 0004 | `964dea0a3` | no `system_server_startup` domain: the zygote starts `system_server` straight in its own domain, which can't map executable memory |
+
+  Also `build/build.sh` no longer sets `WITH_DEXPREOPT=false`, which every build before this one did.
+- **What differs here from GrapheneOS:** `frameworks_base` 0119 sits next to GrapheneOS entries our tree lacks (its prototype and missing-permission notifications, Bluetooth auto-off) and our tree has no `string_ext.xml`. Only this commit's own lines are added: its two notification channels, notification id 501, the public names (with `@hide`) and a `string_ext.xml` holding just its six strings. It can't be left out: ART's `741eacd8bc` calls the `PackageManagerLocal.onBgDexoptCompleted` it adds.
+- **Proof:** `lineage-build/port/b5bcheck.sh phone|boot|code TAG`, with a Java benchmark app (`port/b5bcheck/`). Build 65 is the control (`b5bcheck-b65-*.txt`; `b5bcheck-b66-*.txt`):
+
+  | | Build 65 | Build 66 |
+  |---|---|---|
+  | `dalvik.vm.usejit`; `pm.dexopt.install` / `bg-dexopt` / `first-boot` | true; `speed-profile` / `speed-profile` / `verify` | false; `speed` / `speed` / `speed` |
+  | JIT code cache mappings in `system_server` / SystemUI / a fresh app | 5 / 6 / 6 | 0 / 0 / 0 |
+  | `system_server_startup` in the loaded policy; `system_server` denials | present; 0 | absent; 0 |
+  | compile status: Settings / Jelly / F-Droid | `verify` / `verify` / `speed-profile` | `speed` / `speed` / `speed` |
+  | benchmark, round 1 then later rounds (integer mix) | 75 ms, then 37 | 50 ms, then 37 |
+  | cold start, steady (Settings / Jelly / F-Droid) | about 530 / 540 / 600 ms | about 380 / 430 / 413 ms |
+  | reinstall of F-Droid (12.8 MB APK) | 1.1 to 1.25 s | 8.8 s |
+  | F-Droid's compiled code | 20.8 MB | 67 MB |
+  | `/data/dalvik-cache`; ART apex dalvik-cache; `/data` used | 96 MiB; 49 MiB; 10.0 GiB | 775 MiB; 0 (now preopted in the image); 11.7 GiB |
+  | preopted files in system / system_ext / product / vendor | 0 / 0 / 0 / 0 | 436 / 74 / 34 / 4 |
+  | images: system / system_ext / product (MiB) | 689 / 302 / 481 | 765 / 404 / 483 |
+  | full OTA | 1.57 GiB | 1.64 GiB (GitHub's limit is 2 GiB) |
+  | plain reboot to `boot_completed` | 52.5, 57.9 s | 57.7, 63.2 s |
+
+  So apps start about 25 to 30% faster and never run uncompiled code, at the cost of installs about 7 times slower, about 1.7 GiB more of `/data`, and about 5 s more per boot. That is GrapheneOS's trade-off too.
+- **First boot after the OTA:** adb was back after 172 s (build 65: 71 s). The background dexopt job then compiled 12 user apps at `speed` and finished 7 minutes after boot, and the completion notification appeared ("App optimization has completed. Tap to restart apps that were optimized.").
+- **On the phone:** `system_server` runs as `u:r:system_server:s0`, a child of the zygote; `kcheck.sh` clean (321 modules, 3 cameras, fingerprint, Bluetooth on, lockdown `[confidentiality]`); the camera opened; GmsCompat running; no new tombstones.
+- Build note: dex preopt makes this build much bigger: 16,719 actions, 14.6 h at `MEM=8g JOBS=1` (SystemUI recompiled). The first attempt was stopped in Soong analysis by the pressure watchdog: other workloads held 5 GiB of the 10 GiB zram pool. The cap was raised to 12G live, and `build/zram.sh` now defaults to 12G.
+
 ## Banking
 
 - Play Integrity spoofing goes **into the framework**, so no root is needed:
@@ -583,7 +625,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
    - Boot-time codec abort in `system_server`: **fixed (build 53)**.
    - The VPN lockdown leaks: **done (build 54)**.
    - GrapheneOS's fixes of upstream bugs (the rest of list A): **done (build 55)**.
-   - List B, one item per build: bionic thread layout (build 57), bionic libc internals (build 58), no `brk`/`sbrk` (build 59), kernel mitigations set at boot (build 60), no `execmem` for the zygotes (build 61), package and install policy (build 62), users and lock screen (build 63), privacy defaults (build 64), dialog and caller checks (build 65, one commit held): **done**. Next: B5b (GrapheneOS's JIT-off series, then `964dea0a3`).
+   - List B, one item per build: bionic thread layout (build 57), bionic libc internals (build 58), no `brk`/`sbrk` (build 59), kernel mitigations set at boot (build 60), no `execmem` for the zygotes (build 61), package and install policy (build 62), users and lock screen (build 63), privacy defaults (build 64), dialog and caller checks (build 65, one commit held), ART JIT off and no `system_server_startup` domain (B5b, build 66): **done**. Next: list C, and B9's held `9ccf5708b`.
 4. **Integrity support** in the framework.
 5. **Calls and SMS end to end** once a SIM is available.
 6. **On-device coding agent with system access.** Details in the section below.

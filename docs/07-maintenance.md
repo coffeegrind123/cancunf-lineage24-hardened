@@ -73,7 +73,7 @@ Run by the agent, after the owner approves the build:
    - Run `build/gmscompat-config-check.py` in the build container. Every class and method the synced GmsCompatConfig names must exist, or GmsCompat rejects its config on our userdebug build and can't start ([06-gmscompat-port.md](06-gmscompat-port.md)).
 5. **Build and sign.**
    - `build/zram.sh on` (after any VM restart; check with `build/zram.sh status`).
-   - `TARGET=target-files-package build/build.sh`. Analysis needs about 8 GB of RAM plus up to ~9 GiB of compressed zram pool (default cap 10G); see "Build host memory" below.
+   - `TARGET=target-files-package build/build.sh`. Analysis needs about 8 GB of RAM plus up to ~9 GiB of compressed zram pool (default cap 12G); see "Build host memory" below.
      - Launch it detached (`setsid nohup build/build.sh > log 2>&1 < /dev/null &`) when the caller may be killed: `docker run` forwards a signal to its parent into the build container, so a build can die with its shell.
      - `MFLAGS=-k` keeps going after the first error, so one run lists every compile error.
      - Pick `JOBS` by what the change rebuilds. A SystemUI (Kotlin) change needs `JOBS=1` (kotlinc takes an 8 GB heap; `JOBS=2` and `3` were killed by the VM guard, build 55). A `frameworks/base` change that rebuilds `services` and the R8 apps runs at `JOBS=3`. A near-full native rebuild (a bionic header) ran at `JOBS=6` with `MEM=10g`.
@@ -96,7 +96,7 @@ Run by the agent, after the owner approves the build:
 
 ### Build host memory
 
-- The build container is capped at 8 GB of RAM. Analysis puts ~26 GB of its heap in zram, at about 4:1 compression, and the zram pool also holds other workloads' cold pages (~3 GiB measured). An 8 GiB pool cap filled and the pressure watchdog killed two builds; 10G is now the default (`build/zram.sh`). The cap is write-only and can be raised live: `echo 10G > /sys/block/zram0/mem_limit` from a privileged container; `mm_stat` shows it.
+- The build container is capped at 8 GB of RAM. Analysis puts ~26 GB of its heap in zram, at about 4:1 compression, and the zram pool also holds other workloads' cold pages (3 to 5 GiB measured). An 8 GiB pool cap filled and the pressure watchdog killed two builds, and a 10 GiB cap stopped build 66 in analysis while other workloads held 5 GiB of it; 12G is now the default (`build/zram.sh`). The cap is write-only and can be raised live: `echo 12G > /sys/block/zram0/mem_limit` from a privileged container; `mm_stat` shows it.
 - Don't run other heavy jobs during analysis (another project's CI, large adb pushes).
 - Claude Code stops idle background shells when memory gets low, and `build.sh`'s watchdog lives in that shell. The `claude` alias sets `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`, so only the build's own guards end a build. If a build container is ever left running without its `build.sh`, stop it: it has no memory guard.
 
