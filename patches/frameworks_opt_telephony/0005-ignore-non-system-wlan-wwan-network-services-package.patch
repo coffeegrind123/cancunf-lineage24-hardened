@@ -1,0 +1,36 @@
+From 0942396d24750a12818a315df79258140502b49e Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Thu, 22 Jun 2023 11:26:12 +0300
+Subject: [PATCH 5/6] ignore non-system wlan/wwan network services packages
+
+Change-Id: I21812ca314d62f646461673ee94acd7ab8be90c1
+---
+ .../internal/telephony/NetworkRegistrationManager.java       | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/java/com/android/internal/telephony/NetworkRegistrationManager.java b/src/java/com/android/internal/telephony/NetworkRegistrationManager.java
+index cc2e94da7f..c45cd3e5e4 100644
+--- a/src/java/com/android/internal/telephony/NetworkRegistrationManager.java
++++ b/src/java/com/android/internal/telephony/NetworkRegistrationManager.java
+@@ -36,6 +36,7 @@ import android.telephony.NetworkRegistrationInfo;
+ import android.telephony.NetworkService;
+ import android.telephony.SubscriptionManager;
+ import android.text.TextUtils;
++import android.util.PackageUtils;
+ 
+ import com.android.telephony.Rlog;
+ 
+@@ -321,6 +322,10 @@ public class NetworkRegistrationManager extends Handler {
+             packageName = b.getString(carrierConfig, packageName);
+         }
+ 
++        if (!PackageUtils.isSystemPackage(mPhone.getContext(), packageName)) {
++            return "";
++        }
++
+         return packageName;
+     }
+ 
+-- 
+2.43.0
+

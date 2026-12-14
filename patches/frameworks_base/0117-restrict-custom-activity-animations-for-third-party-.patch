@@ -1,0 +1,55 @@
+From d93283df2fc39b234f2c994f586a78941ad10660 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Mon, 7 Jul 2025 16:23:45 +0300
+Subject: [PATCH 117/118] restrict custom activity animations for third-party
+ apps
+
+---
+ .../com/android/server/wm/ActivityRecord.java | 23 +++++++++++++++++--
+ 1 file changed, 21 insertions(+), 2 deletions(-)
+
+diff --git a/services/core/java/com/android/server/wm/ActivityRecord.java b/services/core/java/com/android/server/wm/ActivityRecord.java
+index 85e6a3573a..c9395e5895 100644
+--- a/services/core/java/com/android/server/wm/ActivityRecord.java
++++ b/services/core/java/com/android/server/wm/ActivityRecord.java
+@@ -343,6 +343,7 @@ import com.android.server.am.PendingIntentRecord;
+ import com.android.server.contentcapture.ContentCaptureManagerInternal;
+ import com.android.server.display.color.ColorDisplayService;
+ import com.android.server.pm.UserManagerInternal;
++import com.android.server.pm.pkg.PackageStateInternal;
+ import com.android.server.uri.GrantUri;
+ import com.android.server.uri.NeededUriGrants;
+ import com.android.server.uri.UriPermissionOwner;
+@@ -5177,9 +5178,27 @@ final class ActivityRecord extends WindowToken {
+         IRemoteCallback finishCallback = null;
+         switch (animationType) {
+             case ANIM_CUSTOM:
++                boolean isAllowed = false;
++                if (packageName.equals(launchedFromPackage)) {
++                    isAllowed = true;
++                } else {
++                    if (launchedFromPackage != null) {
++                        var pkgManager = LocalServices.getService(PackageManagerInternal.class);
++                        PackageStateInternal pkgState = pkgManager.getPackageStateInternal(launchedFromPackage);
++                        isAllowed = pkgState != null && pkgState.isSystem();
++                    }
++                }
++                int enterResId = AnimationOptions.DEFAULT_ANIMATION_RESOURCES_ID;
++                int exitResId = AnimationOptions.DEFAULT_ANIMATION_RESOURCES_ID;
++                if (isAllowed) {
++                    enterResId = pendingOptions.getCustomEnterResId();
++                    exitResId = pendingOptions.getCustomExitResId();
++                } else {
++                    Slog.d(TAG, "applyOptionsAnimation: ignoring custom animation from " + launchedFromPackage + " for " + intent);
++                }
+                 options = AnimationOptions.makeCustomAnimOptions(pendingOptions.getPackageName(),
+-                        pendingOptions.getCustomEnterResId(), 0 /* changeResId */,
+-                        pendingOptions.getCustomExitResId(),
++                        enterResId, 0 /* changeResId */,
++                        exitResId,
+                         pendingOptions.getOverrideTaskTransition());
+                 startCallback = pendingOptions.getAnimationStartedListener();
+                 finishCallback = pendingOptions.getAnimationFinishedListener();
+-- 
+2.43.0
+

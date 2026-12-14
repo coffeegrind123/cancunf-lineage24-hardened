@@ -1,0 +1,36 @@
+From 12ca053a160b876410809931acbfdfacb6e078a3 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Thu, 22 Jun 2023 11:23:49 +0300
+Subject: [PATCH 6/6] ignore non-system Qualified Networks Service packages
+
+Change-Id: I2fff15ab28345c06da9879adffa466cdd930188e
+---
+ .../internal/telephony/data/AccessNetworksManager.java       | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/java/com/android/internal/telephony/data/AccessNetworksManager.java b/src/java/com/android/internal/telephony/data/AccessNetworksManager.java
+index 65c462a411..8184764fac 100644
+--- a/src/java/com/android/internal/telephony/data/AccessNetworksManager.java
++++ b/src/java/com/android/internal/telephony/data/AccessNetworksManager.java
+@@ -50,6 +50,7 @@ import android.text.TextUtils;
+ import android.util.ArraySet;
+ import android.util.IndentingPrintWriter;
+ import android.util.LocalLog;
++import android.util.PackageUtils;
+ import android.util.SparseArray;
+ 
+ import com.android.internal.telephony.IIntegerConsumer;
+@@ -549,6 +550,10 @@ public class AccessNetworksManager extends Handler {
+             loge("Carrier config loader is not available.");
+         }
+ 
++        if (!PackageUtils.isSystemPackage(mPhone.getContext(), packageName)) {
++            return "";
++        }
++
+         return packageName;
+     }
+ 
+-- 
+2.43.0
+

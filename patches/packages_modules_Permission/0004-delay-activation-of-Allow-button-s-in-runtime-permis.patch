@@ -1,0 +1,98 @@
+From 6e4f8882494935d8dbb933ca173431111d50c86f Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Thu, 5 Dec 2024 15:26:17 +0200
+Subject: [PATCH] delay activation of Allow button(s) in runtime permission
+ dialog
+
+[adapted for cancunf-lineage24-hardened: context only. GrapheneOS
+also has EXTRA_BUTTON_1 (Contact/Storage Scopes, not ported), so its
+NEXT_BUTTON is 16 and ours is 15. Its mAppPackageName field comes from
+ccbc20f51d (extra permission links, not ported), so the debug log
+line omits the package; the explicit GrantPermissionsActivity import
+that ccbc20f51d also added is added here. Behaviour unchanged.]
+
+Change-Id: I91153693975c20759f81314971b6de88091732eb
+---
+ .../ui/GrantPermissionsActivity.java          | 14 +++++++++++
+ .../GrantPermissionsViewHandlerImpl.kt        | 25 +++++++++++++++----
+ 2 files changed, 34 insertions(+), 5 deletions(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java b/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java
+index 2582be28cb..c6b3e60356 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/GrantPermissionsActivity.java
+@@ -128,6 +128,20 @@ public class GrantPermissionsActivity extends FragmentActivity
+ 
+     public static final String ANNOTATION_ID = "link";
+ 
++    public static boolean isAllowButton(int id) {
++        switch (id) {
++            case ALLOW_BUTTON:
++            case ALLOW_ALWAYS_BUTTON:
++            case ALLOW_FOREGROUND_BUTTON:
++            case ALLOW_ONE_TIME_BUTTON:
++            case ALLOW_ALL_BUTTON:
++            case ALLOW_SELECTED_BUTTON:
++                return true;
++            default:
++                return false;
++        }
++    }
++
+     public static final int NEXT_BUTTON = 15;
+     public static final int ALLOW_BUTTON = 0;
+     public static final int ALLOW_ALWAYS_BUTTON = 1; // Used in auto
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt
+index f86ab91746..f6f0260113 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/GrantPermissionsViewHandlerImpl.kt
+@@ -28,6 +28,7 @@ import android.provider.Settings
+ import android.text.method.LinkMovementMethod
+ import android.transition.ChangeBounds
+ import android.transition.TransitionManager
++import android.util.Log
+ import android.util.SparseIntArray
+ import android.view.Gravity
+ import android.view.LayoutInflater
+@@ -49,6 +50,7 @@ import com.airbnb.lottie.LottieCompositionFactory
+ import com.airbnb.lottie.LottieDrawable
+ import com.android.modules.utils.build.SdkLevel
+ import com.android.permissioncontroller.R
++import com.android.permissioncontroller.permission.ui.GrantPermissionsActivity
+ import com.android.permissioncontroller.permission.ui.GrantPermissionsActivity.ALLOW_ALL_BUTTON
+ import com.android.permissioncontroller.permission.ui.GrantPermissionsActivity.ALLOW_ALWAYS_BUTTON
+ import com.android.permissioncontroller.permission.ui.GrantPermissionsActivity.ALLOW_BUTTON
+@@ -386,12 +388,25 @@ class GrantPermissionsViewHandlerImpl(
+     private fun updateButtons() {
+         for (i in 0 until BUTTON_RES_ID_TO_NUM.size) {
+             val pos = BUTTON_RES_ID_TO_NUM.valueAt(i)
+-            buttons[pos]?.visibility =
+-                if (buttonVisibilities[pos]) {
+-                    View.VISIBLE
+-                } else {
+-                    View.GONE
++            val button = buttons[pos]!!
++            val buttonVisible = buttonVisibilities[pos]
++
++            button.visibility = if (buttonVisible) View.VISIBLE else View.GONE
++
++            if (buttonVisible && GrantPermissionsActivity.isAllowButton(pos)) {
++                button.isEnabled = false
++
++                val shouldLog = Log.isLoggable(TAG, Log.DEBUG)
++                val suffix = "$pos, group $groupName"
++                if (shouldLog) Log.d(TAG, "temporarily disabled button $suffix")
++
++                val action = Runnable {
++                    button.isEnabled = true
++                    if (shouldLog) Log.d(TAG, "enabled button $suffix")
+                 }
++                button.postDelayed(action, 1000)
++            }
++
+             if (pos == ALLOW_FOREGROUND_BUTTON && buttonVisibilities[pos]) {
+                 if (
+                     locationVisibilities[LOCATION_ACCURACY_LAYOUT] &&
+-- 
+2.43.0
+

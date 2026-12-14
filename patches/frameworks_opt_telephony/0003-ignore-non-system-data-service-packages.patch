@@ -1,0 +1,38 @@
+From 6c3758e79c2e27c95655299797365dc1643c9c86 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Thu, 22 Jun 2023 11:24:19 +0300
+Subject: [PATCH 3/6] ignore non-system data service packages
+
+src/java/com/android/internal/telephony/dataconnection/DataServiceManager.java no longer exists in 14 and was skipped
+
+Change-Id: Ie84e37ff088f6b569f3a9d68cb42c7160610b7a8
+---
+ .../android/internal/telephony/data/DataServiceManager.java  | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/src/java/com/android/internal/telephony/data/DataServiceManager.java b/src/java/com/android/internal/telephony/data/DataServiceManager.java
+index 98857b386d..da4536a285 100644
+--- a/src/java/com/android/internal/telephony/data/DataServiceManager.java
++++ b/src/java/com/android/internal/telephony/data/DataServiceManager.java
+@@ -55,6 +55,7 @@ import android.telephony.data.IDataServiceCallback;
+ import android.telephony.data.NetworkSliceInfo;
+ import android.telephony.data.TrafficDescriptor;
+ import android.text.TextUtils;
++import android.util.PackageUtils;
+ import android.util.Pair;
+ 
+ import com.android.internal.telephony.IIntegerConsumer;
+@@ -594,6 +595,10 @@ public class DataServiceManager extends Handler {
+             packageName = b.getString(carrierConfig, packageName);
+         }
+ 
++        if (!PackageUtils.isSystemPackage(mPhone.getContext(), packageName)) {
++            return "";
++        }
++
+         return packageName;
+     }
+ 
+-- 
+2.43.0
+

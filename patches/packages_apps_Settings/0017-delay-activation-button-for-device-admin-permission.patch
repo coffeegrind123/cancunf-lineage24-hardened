@@ -1,0 +1,44 @@
+From f03ff902759db4825a479f24820e62edddc42fa7 Mon Sep 17 00:00:00 2001
+From: Inhishonor <inhishonor@protonmail.com>
+Date: Mon, 13 Oct 2025 18:43:03 -0700
+Subject: [PATCH] delay activation button for device admin permission
+
+---
+ .../specialaccess/deviceadmin/DeviceAdminAdd.java  | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/src/com/android/settings/applications/specialaccess/deviceadmin/DeviceAdminAdd.java b/src/com/android/settings/applications/specialaccess/deviceadmin/DeviceAdminAdd.java
+index f6bb3f06bf..665e7fa191 100644
+--- a/src/com/android/settings/applications/specialaccess/deviceadmin/DeviceAdminAdd.java
++++ b/src/com/android/settings/applications/specialaccess/deviceadmin/DeviceAdminAdd.java
+@@ -744,6 +744,7 @@ public class DeviceAdminAdd extends CollapsingToolbarBaseActivity {
+                     () -> getString(R.string.add_device_admin_msg)));
+             mActionButton.setText(mDPM.getResources().getString(ACTIVATE_THIS_DEVICE_ADMIN_APP,
+                     () -> getString(R.string.add_device_admin)));
++            delayActivationButton(mActionButton);
+             if (isAdminUninstallable()) {
+                 mUninstallButton.setVisibility(View.VISIBLE);
+             }
+@@ -810,6 +811,19 @@ public class DeviceAdminAdd extends CollapsingToolbarBaseActivity {
+         }
+     }
+ 
++    private void delayActivationButton(Button button) {
++        button.setEnabled(false);
++        button.setAlpha(0.5f);
++        Runnable action = new Runnable() {
++            @Override
++            public void run() {
++                button.setEnabled(true);
++                button.setAlpha(1f);
++            }
++        };
++        button.postDelayed(action, 1000);
++    }
++
+     /**
+      * Utility to retrieve a view displaying a single permission.  This provides
+      * the UI layout for permissions.
+-- 
+2.43.0
+
