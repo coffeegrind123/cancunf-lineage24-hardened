@@ -2,7 +2,9 @@
 
 **Repo:** [coffeegrind123/kernel_motorola_cancunf](https://github.com/coffeegrind123/kernel_motorola_cancunf), branch `android12-5.10`, built on [cyberknight777/dragonheart_kernel_motorola_cancunf](https://github.com/cyberknight777/dragonheart_kernel_motorola_cancunf) with its full history (and Google's and Linux's under it). The prebuilts the ROM ships are in [coffeegrind123/device_motorola_cancunf-kernel](https://github.com/coffeegrind123/device_motorola_cancunf-kernel), branch `cancunf-lineage24`, built on YAAP's repo of the same name.
 
-Both started as GitHub forks and became standalone repos on 2026-12-13, under the same names, with the same history and commit IDs, so every commit cited below still resolves there. They carry only our branches; DragonHeart's and YAAP's other branches stay in their own repos. "Fork" in the records below means this repo.
+Both started as GitHub forks and became standalone repos on 2026-12-13, under the same names. They carry only our branches; DragonHeart's and YAAP's other branches stay in their own repos. "Fork" in the records below means the kernel repo.
+
+**Kernel commit IDs changed on 2026-12-14.** The 50 commits on `android12-5.10` after Cyber Knight's last one (`b61eab4add71`) were re-attributed: the committer is now coffeegrind123 on all of them, and so is the author on the 6 that had our placeholder author (`lineage-build`). Every other author (Daniel Micay, Kees Cook and others whose commits were ported) is unchanged, as are every tree, message and date; Google's merged history is untouched. The IDs in this document are the new ones. The prebuilts repo's commit messages still cite the old ones: see [Old kernel commit IDs](#old-kernel-commit-ids) at the end.
 
 ## Why
 
@@ -146,7 +148,7 @@ YAAP's shipped modules import neither, so its build had these two debug options 
 
 ### Google merge 1 (2026-11-29): 5.10.240 to 5.10.272
 
-- Merged Google `android12-5.10` at `4c7c54d52825` (2026-11-25, `SUBLEVEL = 272`) into the fork: 7174 commits, merge `d16d31542de6`. `android12-5.10.272_r00` is the newest tag; the branch head is slightly past it.
+- Merged Google `android12-5.10` at `4c7c54d52825` (2026-11-25, `SUBLEVEL = 272`) into the fork: 7174 commits, merge `7fe9842fc981`. `android12-5.10.272_r00` is the newest tag; the branch head is slightly past it.
 - 12 conflicts, all in files MediaTek, Motorola or DragonHeart had changed:
 
 | File | Resolution |
@@ -162,9 +164,9 @@ YAAP's shipped modules import neither, so its build had these two debug options 
 | `security/selinux/hooks.c` | genfscon for `functionfs`, as Google has it |
 | `mtk-vcodec` `mtk_vcodec_fw_scp.c`, `venc_h264_if.c` | stay deleted |
 
-- **Build fix** (`a82aa0d7fdcb`): the merge brings kernel-wide `MIN()`/`MAX()` in `minmax.h`, which collide with local definitions in DragonHeart's newer lz4 and in `rpmb-mtk`, `GT9966`, `stp_uart` and `swpm_module.h` (`-Werror,-Wmacro-redefined`). Each now does `#undef` first and keeps its own definition. `MFLAGS=-k build/kernel.sh` listed them all in one run.
+- **Build fix** (`0eeac220ea3f`): the merge brings kernel-wide `MIN()`/`MAX()` in `minmax.h`, which collide with local definitions in DragonHeart's newer lz4 and in `rpmb-mtk`, `GT9966`, `stp_uart` and `swpm_module.h` (`-Werror,-Wmacro-redefined`). Each now does `#undef` first and keeps its own definition. `MFLAGS=-k build/kernel.sh` listed them all in one run.
 - **Build trap:** stopping the build container (`docker stop`) mid-genksyms left an empty `net/ipv4/fib_rules.o.symversions`, which the next run took as up to date, and vmlinux failed to link (`R_AARCH64_ABS32 ... __crc___fib_lookup`). After a stopped build, delete any empty `*.symversions` whose object exports symbols.
-- Result: `5.10.272-DragonHeart`, every shipped module built (`MODULES MISSING: 0`), symbol closure clean. Fork `android12-5.10` at `a82aa0d7fdcb`; prebuilt fork commit `17a221a`.
+- Result: `5.10.272-DragonHeart`, every shipped module built (`MODULES MISSING: 0`), symbol closure clean. Fork `android12-5.10` at `0eeac220ea3f`; prebuilt fork commit `17a221a`.
 - **Boot test (2026-11-30): build 29** (`1795987518`, release variant) installed in slot A through the Updater, booted in 52 s with no pstore panic record. Against build 28:
   - the same 321 loaded modules; the same running services apart from two first-boot jobs (`apexd`, `dexopt_chroot_setup`);
   - kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports;
@@ -225,7 +227,7 @@ Conditions and pitfalls:
 
 On every system call the kernel stack now starts at a random offset (6 bits, 16-byte steps, up to 1008 bytes), so an exploit can't rely on a fixed stack layout across calls. GrapheneOS turns it on by default (`50d3cc7f0c`); 5.10 lacks the code, so it was backported.
 
-- Fork branch `kstack-offset` on `a82aa0d7fdcb`, upstream commits in order, each with a `[ backport to 5.10 ]` note where context differed:
+- Fork branch `kstack-offset` on `0eeac220ea3f`, upstream commits in order, each with a `[ backport to 5.10 ]` note where context differed:
   - `0d66ccc16270` jump_label `DECLARE_STATIC_KEY_MAYBE` (prerequisite), `51cba1ebc60d` init_on_alloc static branches;
   - `39218ff4c625` core, `70918779aec9` arm64 hook in `invoke_syscall()`, `2515dd6ce8e5`, `8cb37a5974a4`, `efa90c11f62e`, `375561bd6195`, `1ff297584fad`, `9c573cd31343`;
   - `6db1208bf95b` arm64 part only, with `get_random_int()` (5.10 has no `get_random_u16()`), `872bb37f6829`;
@@ -240,15 +242,15 @@ On every system call the kernel stack now starts at a random offset (6 bits, 16-
   - build 30: 1000 samples, **64 distinct offsets** (6 bits), -912 to +96 bytes from the first sample;
   - control, build 29: 1000 samples, 1 distinct offset (all 0). Build 29's `lkdtm.ko` is the same module with its import CRCs rewritten for build 29, computed by genksyms over build 29's source; the method matched all 61 CRCs that build 29's own modules carry.
 - **Boot test: build 30** (`1796036485`, release) in slot B, back on adb 70 s after reboot, no pstore panic record. Against build 29: the same 321 modules; services the same apart from first-boot `apexd`/`artd`; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras and a Moto Camera photo; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found 4 devices. The suspend test was skipped for this build at the owner's call.
-- Fork `android12-5.10` at `35d759ff0b30`; prebuilt fork commit `d2cc1cf`.
+- Fork `android12-5.10` at `b087a04a68be`; prebuilt fork commit `d2cc1cf`.
 
 ### Hardening 2 (2026-11-30): zero memory on free, and in early boot
 
 Freed pages and slab objects are now zeroed, so a use-after-free read or a stale-data leak sees zeros instead of the old contents. GrapheneOS turns `INIT_ON_FREE_DEFAULT_ON` on (`4ab3fd8331`) and also zeroes all free memory early in boot (`8cfa00e17a`), before the kernel's memblock allocator hands any of it out raw (`memblock_phys_alloc` does not zero).
 
-- Fork branch `init-on-free` on `35d759ff0b30`:
-  - `78168f014332` defconfig: `INIT_ON_FREE_DEFAULT_ON=y` (`INIT_ON_ALLOC_DEFAULT_ON` was already on). `init_on_free=0` on the command line turns it off.
-  - `4107c389a61f` "zero memory in early boot" (Daniel Micay), backported: arm64 only, the declaration placed inside `__KERNEL__` in `memblock.h`, and the first `pr_info` given its missing newline. `bootmem_init()` calls `early_memzero()` over every free memblock range, before `early_memtest()`. In the LTO `vmlinux`, `bootmem_init` calls `early_memzero` right after `memblock_end_of_DRAM`.
+- Fork branch `init-on-free` on `b087a04a68be`:
+  - `8f2e58b25b8a` defconfig: `INIT_ON_FREE_DEFAULT_ON=y` (`INIT_ON_ALLOC_DEFAULT_ON` was already on). `init_on_free=0` on the command line turns it off.
+  - `5877ec714bd8` "zero memory in early boot" (Daniel Micay), backported: arm64 only, the declaration placed inside `__KERNEL__` in `memblock.h`, and the first `pr_info` given its missing newline. `bootmem_init()` calls `early_memzero()` over every free memblock range, before `early_memtest()`. In the LTO `vmlinux`, `bootmem_init` calls `early_memzero` right after `memblock_end_of_DRAM`.
   - Memory the bootloader hands over is left alone: free ranges exclude reserved and no-map regions, and every bootloader buffer on this phone is a reserved `mblock-*` region (pstore at 0x48090000 sits in `mblock-10-pstore`, so panic logs survive).
   - The kernel already zeroes boot memory with `init_on_free` when `memblock_free_all()` gives it to the buddy allocator (`__free_pages_core` goes through `free_pages_prepare`; 6.1 does the same), so the early pass adds the window before that.
 - Coexistence: `KASAN_HW_TAGS` is built in but inactive here (`arm64.nomte` on the command line; these cores have no MTE), so the software zeroing path runs. KFENCE stays on.
@@ -263,13 +265,13 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
   - Boot: zeroing runs at 10.5 GB/s in the kernel (`freecheck zero_mb`), and the phone has 3.6 GB of RAM. Each boot pass over free memory costs about 0.35 s and there are two (early, then `memblock_free_all`), about 0.7 s in total. Both run before the kernel clock starts, so only wall time shows them. Build 31 plain reboots: adb back in 37.5 / 38.1 / 39.5 s, boot completed in 50.5 / 76.2 / 51.8 s. There is no build 30 figure on the same footing: its 70 s was a first boot after an OTA, and the slots weren't switched just to measure.
   - Unpinned runs of one build differed by 17% depending on which core ran the loop, which is why the benchmark is pinned.
 - **Boot test: build 31** (`1796048360`, release) in slot A, back on adb 90 s after the install reboot (a first boot after an OTA), no pstore panic record. `kcheck.sh check` against build 30: the same 321 modules; services the same apart from first-boot `artd`; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras and a Moto Camera photo; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth found 5 devices. Five more reboots during the cost tests were clean. Suspend not run.
-- Fork `android12-5.10` at `4107c389a61f`; prebuilt fork commit `d870db4`.
+- Fork `android12-5.10` at `5877ec714bd8`; prebuilt fork commit `d870db4`.
 
 ### Hardening 3 (2026-11-30): BPF JIT constant blinding by default
 
 `net.core.bpf_jit_harden` now defaults to 2, so the JIT blinds the constants of every BPF program, root's included. Each 32-bit immediate is emitted as `(imm ^ rnd)` followed by an XOR with `rnd`, using a fresh random value for each program. A JIT spray then cannot plant attacker-chosen bytes in executable kernel memory. GrapheneOS `efb9ffb108` (Daniel Micay).
 
-- Fork commit `0ebe7e9f66ad` on `4107c389a61f`, branch `bpf-jit-harden`: `int bpf_jit_harden __read_mostly = 2;` in `kernel/bpf/core.c`, applied unchanged. Value 1 would blind only programs from callers without `CAP_SYS_ADMIN`; Android's own programs are loaded by root, so 1 would leave them all unblinded.
+- Fork commit `495e99bc5223` on `5877ec714bd8`, branch `bpf-jit-harden`: `int bpf_jit_harden __read_mostly = 2;` in `kernel/bpf/core.c`, applied unchanged. Value 1 would blind only programs from callers without `CAP_SYS_ADMIN`; Android's own programs are loaded by root, so 1 would leave them all unblinded.
 - Config facts (build 30's `.config`): `BPF_JIT=y`, `BPF_JIT_ALWAYS_ON=y`, `BPF_JIT_DEFAULT_ON=y`, `BPF_UNPRIV_DEFAULT_OFF` not set. At boot, netbpfload (`packages/modules/Connectivity/bpf/loader/NetBpfLoad.cpp`) writes `bpf_jit_enable=1`, `bpf_jit_kallsyms=1` and `unprivileged_bpf_disabled=0`, and never touches `bpf_jit_harden`, so the compiled-in default holds. Nothing in the ROM tree, device or vendor init writes it either.
 - Side effect: `bpf_jit_kallsyms_enabled()` returns false whenever `bpf_jit_harden` is set, so JIT-compiled BPF programs no longer appear in `/proc/kallsyms` (181 → 111 `bpf_prog_` lines; the 70 program symbols are gone). GrapheneOS ships the same behaviour.
 - The change only initialises a variable, so no exported symbol changed CRC: all 173 `vendor_dlkm` modules are byte-identical to build 31's.
@@ -283,13 +285,13 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
   - Wi-Fi: a 50 MB HTTPS download ran at 2.6 MB/s on the phone, the same as from the build host to the same server. The internet connection caps it, so it can't show a per-packet difference; the phone had 741% of 800% CPU idle during it. Netd's per-packet programs run a fraction of their instructions per packet, so the added cost is a few nanoseconds per packet.
   - Program load: a one-off blinding pass at boot; adb was back 42 s after the install reboot.
 - **Boot test: build 32** (`1796059610`, release) in slot B, back on adb 42 s after the install reboot, with no pstore panic record (`pmsg` only). `kcheck.sh check` against build 31: the same 321 modules; services the same apart from first-boot `apexd` and `artd`; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth found 2 devices. **Suspend** with the cable out: 517 suspend cycles and 11 aborts (last `alarmtimer`, as on build 29) in the first 9 minutes, no kernel reports.
-- Fork `android12-5.10` at `0ebe7e9f66ad`; prebuilt fork commit `dced875`.
+- Fork `android12-5.10` at `495e99bc5223`; prebuilt fork commit `dced875`.
 
 ### Hardening 4 (2026-11-30): no line-discipline autoload
 
 `CONFIG_LDISC_AUTOLOAD` is off, so `dev.tty.ldisc_autoload` defaults to 0. A caller without `CAP_SYS_MODULE` that asks for an unregistered line discipline (`TIOCSETD`) now gets `EPERM` in `tty_ldisc_get()` before `request_module("tty-ldisc-N")`, so unprivileged code can no longer pull a rarely used ldisc module (n_gsm, n_hdlc, slip, ...) into the kernel. GrapheneOS `4e3c221812` (Daniel Micay).
 
-- Fork commit `6669a06c23fa` on `0ebe7e9f66ad`, branch `ldisc-autoload`: `# CONFIG_LDISC_AUTOLOAD is not set` in `dragonheart-frozen_defconfig`, which set it to `y` explicitly (GrapheneOS changes `gki_defconfig`, which we don't build from).
+- Fork commit `e64df6de8ddf` on `495e99bc5223`, branch `ldisc-autoload`: `# CONFIG_LDISC_AUTOLOAD is not set` in `dragonheart-frozen_defconfig`, which set it to `y` explicitly (GrapheneOS changes `gki_defconfig`, which we don't build from).
 - Facts from build 32: registered ldiscs (`/proc/tty/ldiscs`) are `n_tty` 0, `input` 2, `n_hci` 15, `n_mtkstp` 16, `n_null` 27. All are built in except `n_mtkstp` (MediaTek connectivity, `wmt_drv`), which init loads explicitly. No shipped module provides another ldisc, so autoload could find nothing: no function changes.
 - **Already mostly dead on Android:** AOSP `init.rc` writes an empty `kernel.modprobe` at early-init, and `__request_module()` returns `-ENOENT` at once when the path is empty. The config closes the path for good (and for the window before early-init) instead of relying on that write.
 - The change touches no exported symbol: all `vendor_dlkm` modules are byte-identical to build 32's; only `Image.gz` and the `vendor_boot` ramdisk changed.
@@ -299,37 +301,37 @@ Freed pages and slab objects are now zeroed, so a use-after-free read or a stale
   - **build 33, `ldisc_autoload` = 0 (the new default): `EPERM`, 0 calls**; N_NULL succeeds. Flipping the sysctl to 1 on build 33 brings back `EINVAL` and 5 calls, the positive control for the probe. Output in `port/ldisccheck-b33.txt`.
 - **Cost:** none. Only `TIOCSETD` to an unregistered ldisc takes the changed path. `n_hci` (Bluetooth) and `n_mtkstp` (connsys: Wi-Fi, GNSS) register without autoload, and `/proc/tty/ldiscs` is unchanged.
 - **Boot test: build 33** (`1796069674`, release) in slot A, with no pstore panic record. `kcheck.sh check` against build 32: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device. GNSS: GPSTest tracked Galileo and BeiDou satellites with SNR indoors. Suspend with the cable out: 69 cycles and 2 aborts (`alarmtimer`) in 5 minutes of screen-off, no kernel reports.
-- Fork `android12-5.10` at `6669a06c23fa`; prebuilt fork commit `9c02d03`.
+- Fork `android12-5.10` at `e64df6de8ddf`; prebuilt fork commit `9c02d03`.
 
 ### Hardening 5 (2026-12-01): no binfmt_misc
 
 `CONFIG_BINFMT_MISC` is off, so the kernel no longer has the `binfmt_misc` filesystem, which lets root register an interpreter for any file format. Android never uses it, so it is attack surface only. GrapheneOS `e5be7d3ece` (Daniel Micay).
 
-- Fork commit `c2cc7e8d3864` on `6669a06c23fa`, branch `binfmt-misc`: `# CONFIG_BINFMT_MISC is not set` in `dragonheart-frozen_defconfig` (GrapheneOS deletes the `=y` line from `gki_defconfig`).
+- Fork commit `1a714712f4f0` on `e64df6de8ddf`, branch `binfmt-misc`: `# CONFIG_BINFMT_MISC is not set` in `dragonheart-frozen_defconfig` (GrapheneOS deletes the `=y` line from `gki_defconfig`).
 - Nothing used it on build 33: listed in `/proc/filesystems` but never mounted, `/proc/sys/fs/binfmt_misc` empty, and no init `.rc` under `/system`, `/vendor` or `/odm`, or in the device and vendor trees, mentions it. Every `vendor_dlkm` module is byte-identical to build 33's; only `Image.gz` and the `vendor_boot` ramdisk changed.
 - **Proof on the phone** (as root): build 33 lists `binfmt_misc` in `/proc/filesystems` and `mount -t binfmt_misc none <dir>` succeeds, showing `register` and `status`. Build 34 lists no `binfmt_misc`, the mount fails with `ENODEV` ("No such device"), and `/proc/sys/fs/binfmt_misc` does not exist. Output in `port/binfmtcheck-b33.txt`, `binfmtcheck-b34.txt`.
 - **Cost:** none.
 - **Boot test: build 34** (`1796108828`, release) in slot B, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device.
-- Fork `android12-5.10` at `c2cc7e8d3864`; prebuilt fork commit `bc3310b`.
+- Fork `android12-5.10` at `1a714712f4f0`; prebuilt fork commit `bc3310b`.
 
 ### Hardening 6 (2026-12-01): no TIPC
 
 `CONFIG_TIPC` is off, so the kernel no longer has the TIPC cluster-messaging protocol (`AF_TIPC`): a large, rarely used network stack that has had remotely and locally reachable memory bugs. GrapheneOS `638f50af1c` (Daniel Micay).
 
-- Fork commit `a79fca0dfcb1` on `c2cc7e8d3864`, branch `tipc`: `# CONFIG_TIPC is not set` in `dragonheart-frozen_defconfig`, and its dependents `TIPC_MEDIA_UDP`, `TIPC_CRYPTO` and `TIPC_DIAG` removed. GrapheneOS's change to the qcom and vivo ABI symbol lists doesn't apply here.
+- Fork commit `8547dfed716a` on `1a714712f4f0`, branch `tipc`: `# CONFIG_TIPC is not set` in `dragonheart-frozen_defconfig`, and its dependents `TIPC_MEDIA_UDP`, `TIPC_CRYPTO` and `TIPC_DIAG` removed. GrapheneOS's change to the qcom and vivo ABI symbol lists doesn't apply here.
 - Nothing used it on build 34: `/proc/net/protocols` showed TIPC with 0 sockets, and no init `.rc` mentions it.
 - **Not the same thing:** MediaTek GenieZone's `gz_main_mod` and `gz_tz_system` import `tipc_k_connect`, `tipc_k_read` and similar. Those are Trusty IPC (`drivers/misc/mediatek/geniezone/gz-trusty/trusty-ipc.c`), not net/tipc, and they stay. `package`'s symbol closure passed, and on build 35 all `gz_*` modules are live, with `/dev/gz_kree` and `trusty-ipc-dev0` present.
 - **ABI change:** `struct net_device` has a `tipc_ptr` field under `IS_ENABLED(CONFIG_TIPC)` (`include/linux/netdevice.h`), so the struct shrinks. The CRCs of symbols whose types reach it change (`init_net`, `dev_get_by_name`, `device_create`, ...), and 123 `vendor_dlkm` modules differ from build 34's. That is safe only because we build and ship every module together with the kernel; a module built for build 34 won't load on build 35.
 - **Proof on the phone** (`lineage-build/port/tipccheck/tipccheck.c`, a static no-libc binary, run as root): build 34 opens `AF_TIPC` sockets of all four types (RDM, SEQPACKET, STREAM, DGRAM); build 35 gets `EAFNOSUPPORT` for each, and TIPC is gone from `/proc/net/protocols`. The `AF_INET` control opens on both. Output in `port/tipccheck-b34.txt`, `tipccheck-b35.txt`.
 - **Cost:** none.
 - **Boot test: build 35** (`1796114186`, release) in slot A, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device.
-- Fork `android12-5.10` at `a79fca0dfcb1`; prebuilt fork commit `dda2294`.
+- Fork `android12-5.10` at `8547dfed716a`; prebuilt fork commit `dda2294`.
 
 ### Hardening 7 (2026-12-01): restricted sysrq
 
 The kernel's magic sysrq keys now start disabled (mask 0 instead of 1), serial-console sysrq (a break on the UART followed by a key) is compiled out, and the `sysrq_always_enabled` boot parameter is ignored. Android's `init.rc` already writes `kernel.sysrq=0` at early-init, so this closes the window before that and the command-line override. GrapheneOS `9781c875ee` and `8041dc5c93` (Daniel Micay).
 
-- Fork commits on `a79fca0dfcb1`, branch `sysrq`: `cfecc34f655e` (`MAGIC_SYSRQ_DEFAULT_ENABLE=0x0`, `MAGIC_SYSRQ_SERIAL` off, and `MAGIC_SYSRQ_SERIAL_SEQUENCE` with it, in `dragonheart-frozen_defconfig`; GrapheneOS's ABI-list removals of `uart_try_toggle_sysrq` don't apply here) and `67aad1352aa0` (`sysrq_always_enabled_setup()` only prints "sysrq always enabled ignored.", applied unchanged).
+- Fork commits on `8547dfed716a`, branch `sysrq`: `4c836b5d820d` (`MAGIC_SYSRQ_DEFAULT_ENABLE=0x0`, `MAGIC_SYSRQ_SERIAL` off, and `MAGIC_SYSRQ_SERIAL_SEQUENCE` with it, in `dragonheart-frozen_defconfig`; GrapheneOS's ABI-list removals of `uart_try_toggle_sysrq` don't apply here) and `2c6e152bf8ab` (`sysrq_always_enabled_setup()` only prints "sysrq always enabled ignored.", applied unchanged).
 - `/proc/sysrq-trigger` stays (`0220 root:system`; llkd and bugreports use it). Its writes skip the sysrq mask, so `echo w` as root works on both builds.
 - `MAGIC_SYSRQ_SERIAL` guards only functions in `serial_core.h`, no struct field, and no shipped module imports `uart_try_toggle_sysrq` or `handle_sysrq`: every `vendor_dlkm` module is byte-identical to build 35's; only `Image.gz` and the `vendor_boot` ramdisk changed.
 - **Proof from the kernel image** (`port/sysrqcheck-b35-vmlinux.txt`, `sysrqcheck-b36-vmlinux.txt`): in build 35's `vmlinux`, `sysrq_enabled` starts at 1 in `.data`, `sysrq_always_enabled` exists, `uart_try_toggle_sysrq` exists, and the string is "sysrq always enabled.". In build 36's, `sysrq_enabled` starts at 0, `sysrq_always_enabled` is gone (nothing writes it any more, so LTO drops it), `uart_try_toggle_sysrq` is gone, and `sysrq_always_enabled_setup` disassembles to a `printk` of "sysrq always enabled ignored." and `return 1`.
@@ -337,13 +339,13 @@ The kernel's magic sysrq keys now start disabled (mask 0 instead of 1), serial-c
 - **Cost:** none.
 - **Boot test: build 36** (`1796122421`, release) in slot B, with no pstore panic record. `kcheck.sh check` against build 33 after a plain reboot: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device.
 - **Seen on the first boot after the OTA, not caused by this change** (userspace is the same as build 35's): `system_server` aborted once in `StorageManagerService.isHevcDecoderSupported()` -> `MediaCodecList`, with `IllegalArgumentException: lower must be less than or equal to upper` from `VideoCapabilities` parsing, and the runtime restarted (Bluetooth's restart then aborted in HCI init). It did not recur on a plain reboot then; it recurred on build 52's second boot (docs/05 "A1"), so it is intermittent; fixed in build 53 (docs/05 "Boot-time codec abort"). Separately, GMS 26.40.32 (unchanged since 2026-11-16) crashes in a background worker on `NetworkMonitorImpl.onAvailable`, because it calls `sendBroadcastAsUser` for user -1 (`USER_ALL`), which GmsCompat didn't redirect. Root cause found later the same day: GmsCompat was off on every boot that loaded GMS from the package parser cache, since 2026-11-29 or earlier, not caused by any kernel build; fixed in build 39 (docs/06 "Fixed: GmsCompat off ...").
-- Fork `android12-5.10` at `67aad1352aa0`; prebuilt fork commit `d382b13`.
+- Fork `android12-5.10` at `2c6e152bf8ab`; prebuilt fork commit `d382b13`.
 
 ### Hardening 8 (2026-12-01): no memory hotplug, randomized linear map
 
 `CONFIG_MEMORY_HOTPLUG` is off, so the kernel can no longer add or remove RAM at runtime: `/sys/devices/system/memory` and the online/offline paths are gone. A phone never hotplugs memory. With hotplug gone, the revert of a 2020 FROMGIT commit brings back KASLR of the linear map (the kernel's direct mapping of all RAM). That commit sized the random range from the CPU's physical address range (1 TiB here) instead of from real DRAM, and with `VA_BITS=39` the linear region is only 256 GiB, so the linear map was never randomized on this phone: every slab and page address sat at a fixed offset from its physical address. GrapheneOS `3f80828bc7` and `1d86e1f024` (Daniel Micay).
 
-- Fork commits on `67aad1352aa0`, branch `memhotplug`: `ed9265f06a30` (`# CONFIG_MEMORY_HOTPLUG is not set` in `dragonheart-frozen_defconfig`, which drops `MEMORY_HOTPLUG_SPARSE`, `MEMORY_HOTPLUG_DEFAULT_ONLINE` and `MEMORY_HOTREMOVE`; `ZONE_DEVICE` was already off; GrapheneOS's ABI-list removals don't apply here) and `aa6938ed09b8` (revert of `9ed19a53401e` "FROMGIT: arm64: mm: account for hotplug memory when randomizing the linear region", clean).
+- Fork commits on `2c6e152bf8ab`, branch `memhotplug`: `116133691175` (`# CONFIG_MEMORY_HOTPLUG is not set` in `dragonheart-frozen_defconfig`, which drops `MEMORY_HOTPLUG_SPARSE`, `MEMORY_HOTPLUG_DEFAULT_ONLINE` and `MEMORY_HOTREMOVE`; `ZONE_DEVICE` was already off; GrapheneOS's ABI-list removals don't apply here) and `14c7551701d4` (revert of `9ed19a53401e` "FROMGIT: arm64: mm: account for hotplug memory when randomizing the linear region", clean).
 - Nothing used hotplug on build 36: all 32 memory blocks (128 MiB each) online, `auto_online_blocks` offline, no init `.rc` touches them. No shipped module (173 in `vendor_dlkm`, 176 in the `vendor_boot` ramdisk) imports a hotplug symbol; the only built-in callers are core code behind `#ifdef` (`arch/arm64/mm/mmu.c`, `kernel/resource.c`). `package`'s symbol closure passed.
 - **ABI change:** `struct zone` (`span_seqlock`) and `struct pglist_data` (`node_size_lock`) lose their hotplug fields, so 130 `vendor_dlkm` modules differ from build 36's. As with TIPC, safe only because every module ships with the kernel; test modules for build 36 or older won't load.
 - **Proof on the phone** (`lineage-build/port/linmapcheck.sh N`, root, N plain reboots): it reads `_text` and the lowest slab address in `/proc/net/unix` and `/proc/net/netlink` (with `kptr_restrict` briefly 1) and prints how many GiB above `PAGE_OFFSET` (`ffffff8000000000`) the linear map starts. Build 36, four boots: `_text` moves every boot (image KASLR works; the bootloader passes `kaslr-seed`), the linear map starts at 0 GiB every time. Build 37, four boots: 134, 160, 12 and 107 GiB. `/sys/devices/system/memory` exists on build 36 and is gone on build 37. Output in `port/linmapcheck-b36.txt`, `linmapcheck-b37.txt`.
@@ -351,13 +353,13 @@ The kernel's magic sysrq keys now start disabled (mask 0 instead of 1), serial-c
 - **pstore still works:** ramoops sits at a fixed physical address (`0x48090000`), mapped with `ioremap`, so the linear map moving doesn't affect it; the three plain reboots each kept `console-ramoops-0` and `pmsg-ramoops-0`. The first boot after the install had an empty `/sys/fs/pstore` (build 36's first boot did have records); not seen again.
 - **Boot test: build 37** (`1796128521`, release) in slot A, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth scan found a device (run once the owner unlocked: on a locked phone the pairing screen stays behind the keyguard and no scan runs). The GMS crashes from build 36 show up here too (fixed in build 39, docs/06).
 - Installed with the phone locked: `update_engine_client --update --payload=file:///data/ota_package/update.zip --offset=<payload.bin offset> --size=<size> --headers="<payload_properties.txt>"` as root. Without `--update` the client exits 0 in a few ms and does nothing. update_engine logs to `/data/misc/update_engine_log/`, not to logcat. It is about 4 times slower while the phone dozes; `svc power stayon true` plus a wake key fixes that.
-- Fork `android12-5.10` at `aa6938ed09b8`; prebuilt fork commit `6f50b1f`.
+- Fork `android12-5.10` at `14c7551701d4`; prebuilt fork commit `6f50b1f`.
 
 ### Hardening 9 (2026-12-01): maximum mmap and stack randomization from boot
 
 Two changes. `ARCH_MMAP_RND_BITS` goes from 18 to 24 and `ARCH_MMAP_RND_COMPAT_BITS` from 11 to 16, the maximums for 39-bit VA. Android `init` writes those maximums to `vm.mmap_rnd_bits` and `vm.mmap_rnd_compat_bits` once it runs, so this covers init itself and anything started before that. The stack placement mask follows the same values instead of a hard-wired 18 bits (64-bit) and 11 bits (32-bit), so the sysctls now also widen stack randomization, for every process. GrapheneOS `1e148a5071` (flawedworld) and `ab9f106255` (Daniel Micay).
 
-- Fork commits on `aa6938ed09b8`, branch `mmap-rnd`: `7e621941bf89` (defconfig) and `10e101bf01bf` (`STACK_RND_MASK` in `arch/arm64/include/asm/elf.h` built from `mmap_rnd_bits`/`mmap_rnd_compat_bits`, applied unchanged). The phone runs 32-bit processes (zygote, `mediaserver`, `drmserver`, ...), so the compat value matters.
+- Fork commits on `14c7551701d4`, branch `mmap-rnd`: `03314d3320c1` (defconfig) and `446a3cd870c2` (`STACK_RND_MASK` in `arch/arm64/include/asm/elf.h` built from `mmap_rnd_bits`/`mmap_rnd_compat_bits`, applied unchanged). The phone runs 32-bit processes (zygote, `mediaserver`, `drmserver`, ...), so the compat value matters.
 - 22 `vendor_dlkm` modules differ from build 37's, but only in the hash suffix of LTO-promoted local symbol names (`pwm_version.llvm.<hash>`) and the build ID: `.text`, `.data`, `.rodata`, `__versions`, `.init.text` and `.exit.text` are byte-identical in all 22. `asm/elf.h` feeds the bitcode hash, not the code.
 - **Proof on the phone** (`lineage-build/port/stackcheck.sh <maps32> 400`, root; `maps32` is a static no-libc ARM binary in `port/stackcheck/` that prints its own `/proc/self/maps`): for 400 fresh execs each, how far below the top of user space the `[stack]` ends, and with `REBOOTS=n` where init's stack and highest mapping sit on each boot.
 
@@ -371,13 +373,13 @@ Two changes. `ARCH_MMAP_RND_BITS` goes from 18 to 24 and `ARCH_MMAP_RND_COMPAT_B
   On build 37 the sysctls were already 24/16, yet exec'd stacks stayed inside the old fixed masks. Output in `port/stackcheck-b37.txt`, `stackcheck-b38.txt` (the third build 38 boot sample was lost when the Windows adb server exited; see below).
 - **Cost:** none measured; the mmap base moves down by up to 64 GiB more to leave room for the stack range, out of a 512 GiB address space.
 - **Boot test: build 38** (`1796141746`, release) in slot B, with no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same; kernel log free of panic, CFI, UBSAN, KASAN and KFENCE reports (only Trustonic `DEBUG:` lines); functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth on. The crash buffer holds the GmsCompat crashes fixed in build 39 (docs/06 "Fixed: GmsCompat off ...").
-- Fork `android12-5.10` at `10e101bf01bf`; prebuilt fork commit `f83b0b8`. Build 38 was not published: build 39 (`1796144789`, the same kernel plus the GmsCompat parser-cache fix, docs/06) shipped it.
+- Fork `android12-5.10` at `446a3cd870c2`; prebuilt fork commit `f83b0b8`. Build 38 was not published: build 39 (`1796144789`, the same kernel plus the GmsCompat parser-cache fix, docs/06) shipped it.
 
 ### Hardening 10 (2026-12-01): credential and scatterlist checks
 
 Two debug options that GrapheneOS ships turned on, because they catch memory corruption in use. `DEBUG_CREDENTIALS` gives every `struct cred` a magic value (`CRED_MAGIC`) and a subscriber count, and checks both whenever a task's credentials are installed, overridden, used by SELinux or `open`, or released at exit. Corrupted or freed credentials then stop the kernel (`BUG()`, which is a panic here: `panic_on_oops=1`) instead of being used. `DEBUG_SG` adds `BUG_ON`s to the inline scatterlist helpers: no page pointer on a chain entry (`sg_assign_page`, `sg_page`), and no `sg_set_buf` on an address outside the linear map (a vmalloc or `VMAP_STACK` buffer, whose `virt_to_page` would be wrong). GrapheneOS `4cf3294463` and `f737827927` (Daniel Micay).
 
-- Fork commits on `10e101bf01bf`, branch `debug-checks`: `e6eebc15cb68` (`CONFIG_DEBUG_SG=y`) and `fe0a69e2d271` (`CONFIG_DEBUG_CREDENTIALS=y`), both in `dragonheart-frozen_defconfig`. GrapheneOS's `abi_gki_aarch64_pixel` hunk is dropped: this tree has no Pixel symbol list and `TRIM_UNUSED_KSYMS` is off. Both depend only on `DEBUG_KERNEL` (already on) and survived `olddefconfig`.
+- Fork commits on `446a3cd870c2`, branch `debug-checks`: `88a97cac3839` (`CONFIG_DEBUG_SG=y`) and `febfa52e3a20` (`CONFIG_DEBUG_CREDENTIALS=y`), both in `dragonheart-frozen_defconfig`. GrapheneOS's `abi_gki_aarch64_pixel` hunk is dropped: this tree has no Pixel symbol list and `TRIM_UNUSED_KSYMS` is off. Both depend only on `DEBUG_KERNEL` (already on) and survived `olddefconfig`.
 - On 5.10, `DEBUG_SG` adds no struct field (the old `sg_magic` is gone), only inline checks. `DEBUG_CREDENTIALS` adds `subscribers`, `put_addr` and `magic` to `struct cred` (now 184 bytes, magic at offset 16).
 - **ABI change:** all 173 changed `vendor_dlkm`/`vendor_boot` modules have moved import CRCs (1074 distinct symbols, from `__alloc_skb` to `PDE_DATA`), because `struct cred` reaches almost every header through `task_struct`. Safe only because every module ships with the kernel; test modules for build 39 or older won't load.
 - **Proof, `DEBUG_CREDENTIALS`** (`lineage-build/port/credcheck.sh [credcheck.ko]`, root; module source in `port/credcheck/`). The module takes fresh credentials from `prepare_creds()`, checks the magic, overwrites it, asks `creds_are_invalid()`, and puts it back before `abort_creds()`, so it reports instead of hitting `BUG()`. Kprobes count calls to the checkers for 5 s while the script runs execs from a second shell.
@@ -387,13 +389,13 @@ Two debug options that GrapheneOS ships turned on, because they catch memory cor
 - **Proof, `DEBUG_SG`** (`lineage-build/port/bugtable.py <vmlinux> scatterlist.h`, from the vmlinux, since a runtime trip would panic). It counts `__bug_table` entries (`GENERIC_BUG_RELATIVE_POINTERS` and `DEBUG_BUGVERBOSE` record file and line for each) by source line. Build 39: 37 sites, all at `scatterlist.h:95` (the always-on alignment check). Build 40: 252 sites, the same 37 plus 80 at line 97 (`sg_assign_page`), 104 at line 127 (`sg_page`) and 31 at line 143 (`sg_set_buf`). Output in `port/sgcheck-b39.txt`, `sgcheck-b40.txt`. No driver tripped a check during boot or `kcheck` (storage, USB, Wi-Fi, camera, crypto, modem all use scatterlists).
 - **Cost:** not measured. `DEBUG_CREDENTIALS` adds atomic subscriber updates and a magic compare to each credential change and to exec, exit and `open`; `DEBUG_SG` adds a compare and branch per scatterlist helper. No runtime switch exists for an A/B on one kernel.
 - **Boot test: build 40** (`1796154416`, release) in slot B, first boot in 42 s, no pstore panic record. `kcheck.sh check` against build 33: the same 321 modules; services the same (`apexd` still running on the first boot); kernel log free of panic, CFI, UBSAN, KASAN, KFENCE and `CRED:` reports; functionfs; Wi-Fi; 3 cameras; modem; 12 input devices; fingerprint, 0 HAL deaths; GPU; Bluetooth on; empty crash buffer; GmsCompat process up.
-- Fork `android12-5.10` at `fe0a69e2d271`; prebuilt fork commit `5d0db22`.
+- Fork `android12-5.10` at `febfa52e3a20`; prebuilt fork commit `5d0db22`.
 
 ### Hardening 11 (2026-12-02): slab canaries
 
 Every SLUB object gets an 8-byte canary right after it (after the free pointer when that sits outside the object). Each cache has two secrets: the canary holds `(secret ^ its own address) & CANARY_MASK`, using the "active" secret while the object is allocated and the "inactive" one while it is free. Allocation checks for inactive and switches to active; free checks for active and switches to inactive; hardened usercopy checks for active before copying a slab object to or from user space. A mismatch is a `BUG()`, which is a panic here (`panic_on_oops=1`). This catches linear overflows past an object (detected at its free), double frees that freelist hardening misses (A, B, A), and use-after-free reads and writes through `copy_*_user`. On 64-bit the canary's lowest byte is always 0, so the canary also ends a string that overruns the object. GrapheneOS `fb40683df3` (Daniel Micay; KFENCE compatibility by Levente Polyak) and `e4c76d08d7` (Abhinav Jhanwar: switch the canaries on the bulk-alloc error path too, or its free hits `BUG()`).
 
-- Fork commits on `fe0a69e2d271`, branch `slab-canary`: `8b8033d422ae` (the canaries), `750fd9d64661` (bulk-alloc error path) and `7bf60642dc51` (ours: compute the canary address with the KASAN tag stripped).
+- Fork commits on `febfa52e3a20`, branch `slab-canary`: `3bf95132e6a5` (the canaries), `fee4b4fe7d80` (bulk-alloc error path) and `424a400cf2b5` (ours: compute the canary address with the KASAN tag stripped).
 - **5.10 notes:** the option goes in `init/Kconfig`; `struct page` instead of `struct slab`; 5.10's `build_detached_freelist()` also calls `slab_free_hook()` for KFENCE objects and passes `canary=false`. The option needs `!SLAB_MERGE_DEFAULT`, which was already off; `olddefconfig` gives `CONFIG_SLAB_CANARY=y` by default. Without our third commit, an active KASAN HW-tags setup would have hit `BUG()` on every free: the object pointer carries a different tag at setup, allocation and free, and `__check_heap_object()` strips the tag before it checks. HW tags are inactive here (`arm64.nomte`), so that commit changes nothing on this phone.
 - **ABI change:** `struct kmem_cache` gains two words, so the 80 modules that import slab symbols have new CRCs. A test module built for build 40 or older won't load on 41.
 - **Proof** (`lineage-build/port/canarycheck.sh <ko> [overflow|doublefree|uaf|bench:N]`, root; module source in `port/canarycheck/`). At load, the module prints the layout of a private 64-byte cache and of every kmalloc cache. On a canary kernel it also checks 1000 objects. Each test runs in the writing shell's own context with `panic_on_oops` set to 0 for the duration, so a detection kills only that shell with an oops; see "Proving checks that end in `BUG()` without a reboot" above. Reboot afterwards (the kernel is tainted).
@@ -404,13 +406,13 @@ Every SLUB object gets an 8-byte canary right after it (after the free pointer w
 - **Cost, memory: about 110 MiB more slab.** The 8 bytes alone would be small. But 5.10 aligns every power-of-two kmalloc cache to its own size (`create_boot_cache()`: `kmalloc(4096)` must be page-aligned), so object plus canary rounds up to the next power of two: kmalloc-128 now takes 256 bytes per object, kmalloc-4k 8192. GrapheneOS's 6.1 tree has the same rule, so their kernels pay this too. `port/slabcost.py` packs build 40's live objects (after 9 h 51 min of uptime) with build 41's layout: 309 → 420 MiB, **+110.6 MiB (+36%)**. kmalloc-4k accounts for +53 MiB, kmalloc-128 for +23 MiB, the other kmalloc caches for +22 MiB, and the 8 bytes in every other cache for the rest. That is 3% of this phone's 3.6 GB. Build 41 already had 389 MB of slab 4 minutes after boot; build 40 had 347 MB after 9 h 51 min. Dropping the alignment for kmalloc would save most of it, but drivers rely on it, so it stays.
 - **Cost, time** (`bench:200000`, 200,000 alloc+free pairs pinned to cpu7, two runs each): private 64-byte cache 84.1/85.8 ns → 86.2/88.7 ns (+3%); `kmalloc(64)` 84.5/84.5 → 90.6/96.1 ns (+7 to 14%). For kmalloc, `init_on_free` now also zeroes the larger padding.
 - **Boot test: build 41** (`1796196197`, release) in slot A, adb back 73 s after an OTA reboot, plain reboot 36 s. `kcheck.sh check` against build 33: the same 321 modules, services the same (`apexd` running on the first boot), kernel log free of panic, CFI, UBSAN, KASAN, KFENCE and `CRED:` reports. functionfs, Wi-Fi, 3 cameras, modem, 12 input devices and GPU all checked. Fingerprint: 0 HAL deaths. Bluetooth on, crash buffer empty.
-- Fork `android12-5.10` at `7bf60642dc51`; prebuilt fork commit `850e247`.
+- Fork `android12-5.10` at `424a400cf2b5`; prebuilt fork commit `850e247`.
 
 ### Hardening 12 (2026-12-02): read-only after boot: softirq table, slab state, sysctl bounds
 
 Variables that are set during boot and never written again move into `.data..ro_after_init`, which `mark_rodata_ro()` maps read-only when boot ends. A kernel write primitive can then no longer change them; the write faults. The targets are classic overwrite targets: the softirq handler table (`softirq_vec`, function pointers), the slab allocator's global state and boot-time configuration, and the minimum and maximum bounds that sysctl handlers check writes against (raise `max_extfrag_threshold` or `long_max`, and the sysctl accepts any value). GrapheneOS `e665e61245` (`__read_only`), `8265b3d2e6`, `edefb0a87e`, `ce25d0993e`, `dde22b2c72`, `f477fb8b15` (Daniel Micay, from PaX's KERNEXEC).
 
-- Fork commits on `7bf60642dc51`, branch `ro-after-init`: `6ab1c000d54c` (`__read_only`), `7e76168d3645` (`softirq_vec`, page-aligned), `6e87e341552d` (`slab_state`, `slab_nomerge`), `c92b777b2c05` (`kmem_cache`), `7dcb980c046e` (`slub_debug`, `slub_debug_string`, `disable_higher_order_debug`, `slub_min_order`, `slub_max_order`, `slub_min_objects`) and `02176a7187f7` (sysctl bounds).
+- Fork commits on `424a400cf2b5`, branch `ro-after-init`: `a6934d4e5265` (`__read_only`), `b153215ad1f9` (`softirq_vec`, page-aligned), `9ab5f2004fde` (`slab_state`, `slab_nomerge`), `3498e95508d7` (`kmem_cache`), `18bc3e4cbef5` (`slub_debug`, `slub_debug_string`, `disable_higher_order_debug`, `slub_min_order`, `slub_max_order`, `slub_min_objects`) and `cc279ab6a08c` (sysctl bounds).
 - **5.10 notes:** the slab commits only needed new context. The sysctl commit is different on 5.10. There, the bounds live in `kernel/sysctl.c` and are mostly writable `static int`s, which is what PaX protected; by 6.1 most had become `const` or moved. So every bound in the file that is only an `extra1`/`extra2` or read-only `.data` is marked: 18 in all. That covers GrapheneOS's set, plus the `SCHED_DEBUG` granularity and tunable-scaling bounds and the `COMPACTION` extfrag bounds. The `const` arrays (`sysctl_vals`, `android_gki_sysctl_vals`, `cap_last_cap`) are left alone: on arm64, `.rodata` turns read-only at the same `mark_rodata_ro()` as `.data..ro_after_init`, so moving them would change nothing. `sixty` isn't built (`LOCKUP_DETECTOR` is off).
 - **Safety check before the build:** a write after `mark_rodata_ro()` would now fault, so every writer of every marked variable was read. All are `__init`: the 11 `open_softirq()` callers (`softirq_init`, `rcu_init`, `init_timers`, `hrtimers_init`, `init_sched_fair_class`, `blk_mq_init`, `irq_poll_setup`, `net_dev_init`), `kmem_cache_init`, `create_kmalloc_caches`, `slab_sysfs_init` (a late initcall, which still runs before `mark_rodata_ro()`), and the `__setup` handlers. `parse_slub_debug_flags()` also runs at cache creation, but it writes `disable_higher_order_debug` only when called with `init=true`, from `setup_slub_debug`. `open_softirq` is not exported, so modules can't write the table.
 - **LTO:** `slab_nomerge` no longer exists in the vmlinux. It starts `true` (`SLAB_MERGE_DEFAULT` is off) and `setup_slab_nomerge` only stores `true`, so LTO folded it into a constant. LTO also renames statics with a `$<hash>` or `.llvm.<n>` suffix; the proof scripts accept both.
@@ -423,13 +425,13 @@ Variables that are set during boot and never written again move into `.data..ro_
   - Output in `port/rocheck-b41.txt`, `rocheck-b42.txt`.
 - **Cost:** none measurable. The variables only change section; `softirq_vec` now starts on its own page (`__aligned(PAGE_SIZE)` in place of cache-line alignment).
 - **Boot test: build 42** (`1796205546`, release) in slot B, adb back 53 s after the OTA reboot, plain reboot 41 s, no panic record of its own. pstore held build 41's nine oopses from the test run, which shows that pstore keeps oopses as well as panics. `kcheck.sh check` against build 33: the same 321 modules and services; kernel log clean; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; empty crash buffer. Its kernel-log pattern used to match the `BUG:` in Trustonic's `DEBUG:` lines (logged at each PIN unlock); it now looks for `[^E]BUG:` and `kernel BUG at`.
-- Fork `android12-5.10` at `02176a7187f7`; prebuilt fork commit `806ff52`.
+- Fork `android12-5.10` at `cc279ab6a08c`; prebuilt fork commit `806ff52`.
 
 ### Hardening 13 (2026-12-02): randomized low bits of the heap start and the argument block
 
 Stock 5.10 randomizes where a new process's `brk` heap starts (within 1 GiB, 32 MiB for 32-bit processes), but only in whole pages, so the low 12 bits are always 0. It also places the argument and environment strings at a fixed offset within the top stack page. A leaked or guessed page address then gives the exact address of the heap start and of `argv`/`envp`. Now both also get random low bits: `arch_randomize_brk()` returns `brk + random % range + PAGE_SIZE`, which is unaligned and at least one page past the end of `.bss` (stock can put the heap directly after `.bss`), and exec XORs random low bits into the top of the argument block. The `brk` syscall treats an unaligned heap start as an empty heap, so the first page is mapped only when the heap is first grown (no early heap mapping for programs that never use `brk`). Bionic's allocators use `mmap`, so on Android this mostly hardens static binaries and programs that call `sbrk`. GrapheneOS `c39992b0bc`, `46a242c157`, `d1e21c52b5` and `3b6967ca42` (Daniel Micay, after PaX's RANDUSTACK; the argument-block change respects `ADDR_NO_RANDOMIZE`, from Levente Polyak).
 
-- Fork commits on `02176a7187f7`, branch `brk-rnd`: `fdb528497cff`, `43c6eeb780b5`, `d91354a283a0` (all three applied unchanged) and `d0866934ab12` (exec: the include goes after `linux/io_uring.h`).
+- Fork commits on `cc279ab6a08c`, branch `brk-rnd`: `576d3db475fb`, `08a1459359b9`, `70bf7fe377a7` (all three applied unchanged) and `4950a9c3bf8d` (exec: the include goes after `linux/io_uring.h`).
 - **5.10 notes:** arm64 uses the generic `arch_randomize_brk()` in `mm/util.c` (`ARCH_WANT_DEFAULT_TOPDOWN_MMAP_LAYOUT`). `COMPAT_BRK` is off, so `min_brk` is `start_brk`, which is what the unaligned-heap handling in `brk()` expects.
 - **ABI:** none. Every module is byte-identical; only `Image.gz` and the `vendor_boot` ramdisk changed.
 - **Proof** (`lineage-build/port/brkcheck.sh [N]`, adb shell user, no root; source in `port/brkcheck/`, a static no-libc binary built for arm64 and for 32-bit ARM with the kernel's clang). Each exec prints its start `brk`, the end of its `.bss`, its stack pointer and the address of `argv[0]`. Over 200 execs per binary:
@@ -440,13 +442,13 @@ Stock 5.10 randomizes where a new process's `brk` heap starts (within 1 GiB, 32 
   - Output in `port/brkcheck-b42.txt`, `brkcheck-b43.txt`.
 - **Cost:** none measurable; a few random bytes per exec.
 - **Boot test: build 43** (`1796215254`, release) in slot A, adb back 61 s after the OTA reboot, no panic record of its own (pstore still held build 42's nine `rocheck` faults). `kcheck.sh check` against build 33: the same 321 modules and services, kernel log clean. functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
-- Fork `android12-5.10` at `d0866934ab12`; prebuilt fork commit `0ed01fd`.
+- Fork `android12-5.10` at `4950a9c3bf8d`; prebuilt fork commit `0ed01fd`.
 
 ### Hardening 14 (2026-12-02): verify that freed pages stay zero
 
 With `init_on_free` (hardening 2), every page is zeroed when it is freed. Now every page is also checked when it is next allocated: `prep_new_page()` reads each page of the new allocation and calls `BUG()` if any byte is non-zero. A write to a page after it was freed is caught at the next allocation, before the new owner can use stale data or a planted value. That covers kernel code, a driver, a DMA engine or the TEE. It also guarantees that `__GFP_ZERO` allocations really are zero: 5.10 skips zeroing on allocation when `init_on_free` is on and relies on the free-time zeroing alone. GrapheneOS `1c179c83c8` (Daniel Micay), `CONFIG_PAGE_SANITIZE_VERIFY`, default y.
 
-- Fork commit on `d0866934ab12`, branch `page-verify`: `5284d5568985`.
+- Fork commit on `4950a9c3bf8d`, branch `page-verify`: `9b015f76b66b`.
 - **5.10 notes:** `verify_zero_highpage()` goes after `clear_highpage()`, outside the `CONFIG_HIGHMEM` blocks; the option goes at the end of the memory-initialization menu (5.10 has no `ZERO_CALL_USED_REGS`).
 - **Checked before building**, because a page that reaches the free lists without being zeroed would trip the check at its first allocation, probably during boot. 5.10's `post_alloc_hook()` already skips zeroing on allocation when `init_on_free` is on, so the check sees each page exactly as the free path left it. Every route into the free lists goes through `free_pages_prepare()`, which zeroes: boot (`__free_pages_core`), `free_reserved_page()`, CMA (`init_cma_reserved_pageblock`), pcp drains (pages already prepared). Android's page-allocator vendor hooks that could divert pages (`free_unref_page_bypass`, `rmqueue_bulk_bypass`, `pcplist_add_cma_pages_bypass`, ...) are registered nowhere in the tree, and every module we ship is built from it.
 - **ABI:** no import CRC changed (72 modules differ only in build IDs and LTO hashes).
@@ -456,13 +458,13 @@ With `init_on_free` (hardening 2), every page is zeroed when it is freed. Now ev
   - No false positives: a clean boot, `kcheck`, and a DMA stress with the camera previewing (an active camera client) for 20 s, a 15 s `screenrecord` (GPU and video encoder, 16 MB written) and a 50 MB Wi-Fi download produced no BUG.
 - **Cost:** the check reads every allocated page. In isolation (`bench`, 100,000 alloc+free pairs, pinned to cpu7) an order-0 pair goes from 133 to 395 ns and an order-3 pair from 543 to 2615 ns, so about 262 ns per page verified while the page is still in cache. In real work it's much less. `freebench.sh` (two runs: 3000 fork+exec, a 512 MiB `dd`, a Settings cold start) allocated 3.24 million pages in 64 s (`/proc/vmstat pgalloc_*`, which counts pages). At 262 ns each that's 0.85 s, **about 1.5%** of the work; up to about 2.5% if the pages being checked have gone cold in DRAM. There's no runtime switch for a same-kernel A/B: turning `init_on_free` off also turns allocation-time zeroing back on.
 - **Boot test: build 44** (`1796221647`, release) in slot B, adb back 41 s after the OTA reboot, kernel log clean. `kcheck.sh check` against build 33: the same 321 modules and services; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
-- Fork `android12-5.10` at `5284d5568985`; prebuilt fork commit `888f452`.
+- Fork `android12-5.10` at `9b015f76b66b`; prebuilt fork commit `888f452`.
 
 ### Hardening 15 (2026-12-02): corruption reports stop the kernel: wrong-cache frees and KFENCE
 
 `BUG_ON_DATA_CORRUPTION` (already on here) turns detected list and data corruption into `BUG()` instead of a warning. Two more detectors now follow it. Freeing a slab object to a cache it doesn't belong to (`kmem_cache_free(A, object from B)`, a sign of type confusion or a forged pointer) used to `WARN` and quietly free the object to its real cache. Now it is a `BUG()`. A KFENCE report (out-of-bounds access, use-after-free or corrupted canary on a sampled allocation) used to be logged while the kernel carried on; now the report is followed by `BUG()`. Here `BUG()` means a panic (`panic_on_oops=1`). GrapheneOS `2257d8256c` (anupritaisno1) and `64fb6ce4b8` (Daniel Micay).
 
-- Fork commits on `5284d5568985`, branch `data-corruption`: `7680a71d8ec5` (applied unchanged) and `376f0e432d42` (5.10 open-codes the `panic_on_warn` check that 6.1 calls `check_panic_on_warn()`; the `BUG_ON` goes in front of it).
+- Fork commits on `9b015f76b66b`, branch `data-corruption`: `bddd141b70e2` (applied unchanged) and `43170141025c` (5.10 open-codes the `panic_on_warn` check that 6.1 calls `check_panic_on_warn()`; the `BUG_ON` goes in front of it).
 - **ABI:** none. Every module is byte-identical; only `Image.gz` and the ramdisk changed.
 - **Risk:** any KFENCE report, including one from a vendor driver, now takes the phone down instead of being logged. No KFENCE report has appeared in any `kcheck` kernel log from build 29 to 45.
 - **Proof** (`lineage-build/port/datacheck.sh <ko> wrongcache kfence`, root; module source in `port/datacheck/`; one `.ko` serves both builds). `wrongcache` frees an object of `datacheck_b` to `datacheck_a`. `kfence` allocates `kmalloc(32)` until KFENCE samples one (406 and 700 tries), writes one byte into its canary area (beside the object, in the same page), then frees it.
@@ -472,13 +474,13 @@ With `init_on_free` (hardening 2), every page is zeroed when it is freed. Now ev
   - Output in `port/datacheck-b44.txt`, `datacheck-b45.txt`, `datacheck-b45-dmesg.txt`.
 - **Cost:** none; both paths run only after corruption has been detected.
 - **Boot test: build 45** (`1796226872`, release) in slot A, adb back 52 s after the OTA reboot, kernel log clean. `kcheck.sh check` against build 33: the same 321 modules and services; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
-- Fork `android12-5.10` at `376f0e432d42`; prebuilt fork commit `156cb45`.
+- Fork `android12-5.10` at `43170141025c`; prebuilt fork commit `156cb45`.
 
 ### Hardening 16 (2026-12-05): forced module signing
 
 The kernel now loads only modules signed with our key. An unsigned module, one signed with any other key, or a signed module changed after signing is refused with `EKEYREJECTED`, so root alone can no longer load code into the kernel. GrapheneOS `5e5cdfed81` (forced signing) and `f299c06764` (sha256), both Daniel Micay; GrapheneOS's base also had `MODULE_SIG_PROTECT`, a GKI option that 5.10 lacks.
 
-- Fork commit on `376f0e432d42`, branch `module-sig`: `8e3bc1c47449`. It adds `MODULE_SIG`, `MODULE_SIG_FORCE`, `MODULE_SIG_ALL` and `MODULE_SIG_SHA256` to `dragonheart-frozen_defconfig`.
+- Fork commit on `43170141025c`, branch `module-sig`: `7d93027cf3cc`. It adds `MODULE_SIG`, `MODULE_SIG_FORCE`, `MODULE_SIG_ALL` and `MODULE_SIG_SHA256` to `dragonheart-frozen_defconfig`.
 - **The key** is a persistent RSA-4096 key and certificate in `/lin/keys/kernel-modules.pem`, kept with the release keys and never in a repo. `build/kernel.sh` sets `MODULE_SIG_KEY` to it and stops if it is missing, instead of letting the kernel generate a random one. The certificate is built into vmlinux. Keeping one key means test modules can still be signed for a shipped kernel after `/lin/kernel/out` is rebuilt. Anyone holding the key can load code into the kernel; anyone holding the release keys can already replace the whole system.
 - **Every module must be stripped before it is signed.** The signature is appended after the ELF data, and `llvm-strip`/`llvm-objcopy` drop anything after it. `build/kernel.sh` now strips inside `modules_install` (`INSTALL_MOD_STRIP=1`, which strips and then signs) instead of stripping afterwards, and refuses to package an unsigned module.
 - **Build 46 hung at the boot logo**, because the Android build strips every vendor_dlkm module again as it copies it into the image (`copy-and-strip-kernel-module`). All 173 shipped unsigned. The kernel refused each one, so Wi-Fi, display, audio, the modem and the rest never loaded. Android stalled behind the logo without a panic, so the bootloader never fell back to the other slot. Recovered with fastboot `set_active a`. The vendor_boot modules came through, because they ship as a ready-made cpio. Fix: device patch `0024` sets `BOARD_DO_NOT_STRIP_VENDOR_MODULES := true` (the modules are already stripped of debug info, so the size is unchanged). `build/build.sh` now fails a ROM build in which any vendor_dlkm module is unsigned. Checked against build 46's output: it reports 173 of 173 unsigned and fails.
@@ -490,13 +492,13 @@ The kernel now loads only modules signed with our key. An unsigned module, one s
   - Output in `port/sigcheck-b45.txt`, `sigcheck-b47.txt`.
 - **Cost:** none measurable. Build 47's first boot after the OTA reached `boot_completed` in 51 s (first boots usually take 70 to 90 s).
 - **Boot test: build 47** (`1796481062`, release) in slot B. `kcheck.sh check` against build 33: the same 321 modules and services; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty.
-- Fork `android12-5.10` at `8e3bc1c47449`; prebuilt fork commit `7c4caec`.
+- Fork `android12-5.10` at `7d93027cf3cc`; prebuilt fork commit `7c4caec`.
 
 ### Hardening 17 (2026-12-06): lockdown LSM, confidentiality mode
 
 The kernel is now locked down in confidentiality mode for its whole life after early boot, so root can neither change the running kernel nor read its memory. Locked out on 5.10: unsigned modules (already refused since hardening 16), `/dev/mem`, kexec, hibernation, hardware-type module parameters, writable debugfs files (they can't even be opened for reading), all of tracefs, kprobes, perf samples with interrupt registers, and the BPF helpers that read kernel memory or write user memory (`probe_read`, `probe_read_kernel`, `probe_read_str`, `probe_write_user`). `/proc/kcore` isn't built here. GrapheneOS `36555149d2` (Daniel Micay).
 
-- Fork commit on `8e3bc1c47449`, branch `lockdown`: `a5449b8dc310`. It adds `SECURITY_LOCKDOWN_LSM` and `LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY` to `dragonheart-frozen_defconfig`; `lockdown` was already first in `CONFIG_LSM`.
+- Fork commit on `7d93027cf3cc`, branch `lockdown`: `ab32f5854da5`. It adds `SECURITY_LOCKDOWN_LSM` and `LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY` to `dragonheart-frozen_defconfig`; `lockdown` was already first in `CONFIG_LSM`.
 - **Not `SECURITY_LOCKDOWN_LSM_EARLY`, which GrapheneOS sets.** With it, build 48 (`1796492025`) never booted: it hung early with no panic and no pstore record, the hardware watchdog reset it (expdb: `RAM_CONSOLE wdt status 0x6`), and after a few tries the bootloader fell back to the other slot by itself. Cause: this bootloader passes the ramoops region on the kernel command line, and `ramoops.mem_address` is declared `module_param_hw` (`fs/pstore/ram.c`). `_EARLY` turns lockdown on at the start of `start_kernel()`, before the command line is parsed, so `param_check_unsafe()` (`kernel/params.c`) refuses that one parameter and leaves it 0, while `ramoops.mem_size` is accepted. `ramoops_register_dummy()` checks only the size and maps physical address 0, which is not RAM on MT6855 (RAM starts at `0x40000000`; the real region is `0x48090000`). It is the only hardware-type parameter on this command line. Pixels describe ramoops in the device tree, so GrapheneOS never meets this. Without `_EARLY`, lockdown starts at `security_init()`: after the command line is parsed and before the first initcall, driver, module load or userspace process. Only the bootloader can set the command line.
 - How it was narrowed down, one build each, none published: build 49 had the LSM in but switched off (`FORCE_NONE`) and booted; raising it to confidentiality at runtime (`/sys/kernel/security/lockdown`) worked and the proofs below already passed. Build 50 forced confidentiality without `_EARLY` and booted. Then the code path above was read and the address on build 50 confirmed (`/sys/module/ramoops/parameters/mem_address` = `0x48090000`, the ramoops regions in `/proc/iomem`).
 - **Checked before enabling, against the phone's own BPF objects** (all 40 pulled; helpers read from the bytecode): netbpfload loads only the networking objects, and none of them calls a removed helper. The platform objects that do (`memevents`, `timeInState`, `dmabufIter`, `lock_contention`) are not marked critical, so bpfloader carries on without them; `timeInState`, `dmabufIter` and `lock_contention` didn't load before either. lmkd runs without memevents (it logs and keeps its PSI monitoring). debugfs is not mounted on this Android. No built module needs tracefs, a trace instance, a tracer or a kprobe to initialise.
@@ -507,7 +509,7 @@ The kernel is now locked down in confidentiality mode for its whole life after e
   - Output in `port/lockcheck-b47.txt`, `lockcheck-b49diag-runtime.txt`, `lockcheck-b50diag.txt`, `lockcheck-b51.txt`, `sigcheck-b51.txt`, `lockdown-b51-services.txt`.
 - **Cost:** none measurable; build 51's first boot after the OTA reached `boot_completed` in 41 s. Every vendor_dlkm module is byte-identical to build 47's.
 - **Boot test: build 51** (`1796509145`, release) in slot A. `kcheck.sh check` against build 33: the same 321 modules and services; functionfs, Wi-Fi, 3 cameras, modem, 12 input devices, fingerprint (0 HAL deaths), GPU and Bluetooth all fine; crash buffer empty. BPF pins match build 47 except memevents. Build 50's first boot after its OTA had one `mediaswcodec` SIGSEGV while the codec list was being regenerated; it did not recur on a plain reboot or on build 51.
-- Fork `android12-5.10` at `a5449b8dc310`; prebuilt fork commit `9a6c464`.
+- Fork `android12-5.10` at `ab32f5854da5`; prebuilt fork commit `9a6c464`.
 
 ## Each release cycle
 
@@ -523,3 +525,60 @@ This is part of step 3 in [07-maintenance.md](07-maintenance.md).
 - Google's `android12-5.10` continues on Google's schedule.
 - The Civil Infrastructure Platform maintains a super-long-term `linux-cip` 5.10. Its end date and how well it merges with Android's kernel are **not verified**; check that before relying on it.
 - Moving to a newer kernel series is not realistic: MediaTek's 5.10 vendor drivers would all have to be ported.
+
+## Old kernel commit IDs
+
+Before the re-attribution of 2026-12-14 (see the top), in branch order. The prebuilts repo's commit messages up to build 65 cite the old IDs.
+
+| Old | New |
+|---|---|
+| `d16d31542de6` | `7fe9842fc981` |
+| `a82aa0d7fdcb` | `0eeac220ea3f` |
+| `d73e7386df07` | `df892f299d1b` |
+| `d8fef6911462` | `8c6ab63071e1` |
+| `429ac7c5080f` | `1479f5d9d8b5` |
+| `b96f2170dfd4` | `b91362aa6b88` |
+| `29fe6db78ed0` | `baa2282f3f7e` |
+| `c2f119886854` | `06379807b92e` |
+| `3d41095abffc` | `e97b2a652929` |
+| `6b7a5ff278af` | `b7550a7d2225` |
+| `dfa4f899b3c3` | `b321b26acf3b` |
+| `7f15202229f9` | `f80c3fb826c5` |
+| `7ad3b58b16d1` | `60f877e1d5b1` |
+| `1d9481ab6563` | `27f9e0eb5495` |
+| `ace5d0f1fb10` | `f3b2c258f1aa` |
+| `b1e04a8aaa9a` | `6b74e9383f6f` |
+| `9ef2f93f5782` | `1e54ee2daafe` |
+| `35d759ff0b30` | `b087a04a68be` |
+| `78168f014332` | `8f2e58b25b8a` |
+| `4107c389a61f` | `5877ec714bd8` |
+| `0ebe7e9f66ad` | `495e99bc5223` |
+| `6669a06c23fa` | `e64df6de8ddf` |
+| `c2cc7e8d3864` | `1a714712f4f0` |
+| `a79fca0dfcb1` | `8547dfed716a` |
+| `cfecc34f655e` | `4c836b5d820d` |
+| `67aad1352aa0` | `2c6e152bf8ab` |
+| `ed9265f06a30` | `116133691175` |
+| `aa6938ed09b8` | `14c7551701d4` |
+| `7e621941bf89` | `03314d3320c1` |
+| `10e101bf01bf` | `446a3cd870c2` |
+| `e6eebc15cb68` | `88a97cac3839` |
+| `fe0a69e2d271` | `febfa52e3a20` |
+| `8b8033d422ae` | `3bf95132e6a5` |
+| `750fd9d64661` | `fee4b4fe7d80` |
+| `7bf60642dc51` | `424a400cf2b5` |
+| `6ab1c000d54c` | `a6934d4e5265` |
+| `7e76168d3645` | `b153215ad1f9` |
+| `6e87e341552d` | `9ab5f2004fde` |
+| `c92b777b2c05` | `3498e95508d7` |
+| `7dcb980c046e` | `18bc3e4cbef5` |
+| `02176a7187f7` | `cc279ab6a08c` |
+| `fdb528497cff` | `576d3db475fb` |
+| `43c6eeb780b5` | `08a1459359b9` |
+| `d91354a283a0` | `70bf7fe377a7` |
+| `d0866934ab12` | `4950a9c3bf8d` |
+| `5284d5568985` | `9b015f76b66b` |
+| `7680a71d8ec5` | `bddd141b70e2` |
+| `376f0e432d42` | `43170141025c` |
+| `8e3bc1c47449` | `7d93027cf3cc` |
+| `a5449b8dc310` | `ab32f5854da5` |
