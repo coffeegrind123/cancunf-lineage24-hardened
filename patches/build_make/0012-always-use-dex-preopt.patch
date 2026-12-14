@@ -1,0 +1,89 @@
+From 20f98b9170a1c181d1e97bc68e31baa1f588e9b5 Mon Sep 17 00:00:00 2001
+From: Daniel Micay <danielmicay@gmail.com>
+Date: Fri, 6 Sep 2019 07:28:11 -0400
+Subject: [PATCH 12/13] always use dex preopt
+
+---
+ core/board_config.mk             |  5 +----
+ core/dex_preopt_config.mk        | 11 ++++-------
+ target/product/runtime_libart.mk | 19 +------------------
+ 3 files changed, 6 insertions(+), 29 deletions(-)
+
+diff --git a/core/board_config.mk b/core/board_config.mk
+index 5d012c0a8..5fdde3569 100644
+--- a/core/board_config.mk
++++ b/core/board_config.mk
+@@ -209,10 +209,7 @@ _board_true_false_vars := $(_build_broken_var_list)
+ _board_strip_readonly_list += $(_build_broken_var_list) \
+   BUILD_BROKEN_NINJA_USES_ENV_VARS
+ 
+-# Conditional to building on linux, as dex2oat currently does not work on darwin.
+-ifeq ($(HOST_OS),linux)
+-  WITH_DEXPREOPT ?= true
+-endif
++WITH_DEXPREOPT := true
+ 
+ # ###############################################################
+ # Broken build defaults
+diff --git a/core/dex_preopt_config.mk b/core/dex_preopt_config.mk
+index 596dfe744..cb43c866c 100644
+--- a/core/dex_preopt_config.mk
++++ b/core/dex_preopt_config.mk
+@@ -24,7 +24,7 @@ else
+ endif
+ 
+ # The default value for LOCAL_DEX_PREOPT
+-DEX_PREOPT_DEFAULT ?= $(ENABLE_PREOPT)
++DEX_PREOPT_DEFAULT := true
+ 
+ # Whether to fail immediately if verify_uses_libraries check fails, or to keep
+ # going and restrict dexpreopt to not compile any code for the failed module.
+@@ -56,12 +56,9 @@ SYSTEM_OTHER_ODEX_FILTER ?= \
+ # Global switch to control if updatable boot jars are included in dexpreopt.
+ DEX_PREOPT_WITH_UPDATABLE_BCP := true
+ 
+-# Conditional to building on linux, as dex2oat currently does not work on darwin.
+-ifeq ($(HOST_OS),linux)
+-  # Add mini-debug-info to the boot classpath unless explicitly asked not to.
+-  ifneq (false,$(WITH_DEXPREOPT_DEBUG_INFO))
+-    PRODUCT_DEX_PREOPT_BOOT_FLAGS += --generate-mini-debug-info
+-  endif
++# Add mini-debug-info to the boot classpath unless explicitly asked not to.
++ifneq (false,$(WITH_DEXPREOPT_DEBUG_INFO))
++  PRODUCT_DEX_PREOPT_BOOT_FLAGS += --generate-mini-debug-info
+ endif
+ 
+ # Get value of a property. It is first searched from PRODUCT_VENDOR_PROPERTIES
+diff --git a/target/product/runtime_libart.mk b/target/product/runtime_libart.mk
+index b05d1fee3..993d876b8 100644
+--- a/target/product/runtime_libart.mk
++++ b/target/product/runtime_libart.mk
+@@ -130,24 +130,7 @@ PRODUCT_SYSTEM_PROPERTIES += \
+     pm.dexopt.cmdline?=speed \
+     pm.dexopt.shared?=speed
+ 
+-ifneq (,$(filter eng,$(TARGET_BUILD_VARIANT)))
+-    OVERRIDE_DISABLE_DEXOPT_ALL ?= true
+-endif
+-
+-# OVERRIDE_DISABLE_DEXOPT_ALL disables all dexpreopt (build-time) and dexopt (on-device) activities.
+-# This option is for faster iteration during development and should never be enabled for production.
+-ifneq (,$(filter true,$(OVERRIDE_DISABLE_DEXOPT_ALL)))
+-  PRODUCT_SYSTEM_PROPERTIES += \
+-    dalvik.vm.disable-art-service-dexopt=true \
+-    dalvik.vm.disable-odrefresh=true
+-
+-  # Disable all dexpreopt activities except for the ART boot image.
+-  # We have to dexpreopt the ART boot image because they are used by ART tests. This should not
+-  # be too much of a problem for platform developers because a change to framework code should not
+-  # trigger dexpreopt for the ART boot image.
+-  WITH_DEXPREOPT_ART_BOOT_IMG_ONLY := true
+-  $(call soong_config_set_bool,PrebuiltGmsCore,ExcludeExtractApk,true)
+-endif
++WITH_DEXPREOPT_ART_BOOT_IMG_ONLY := false
+ 
+ # Enable resolution of startup const strings.
+ PRODUCT_SYSTEM_PROPERTIES += \
+-- 
+2.43.0
+

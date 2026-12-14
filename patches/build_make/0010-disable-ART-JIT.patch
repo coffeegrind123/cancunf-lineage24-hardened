@@ -1,0 +1,25 @@
+From bc6a0f53fa34d180f4d8ca6b1efa27f8e319dfe9 Mon Sep 17 00:00:00 2001
+From: Daniel Micay <danielmicay@gmail.com>
+Date: Sun, 28 Aug 2016 14:14:10 -0400
+Subject: [PATCH 10/13] disable ART JIT
+
+---
+ target/product/runtime_libart.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/target/product/runtime_libart.mk b/target/product/runtime_libart.mk
+index 73256b23e..26f4da35a 100644
+--- a/target/product/runtime_libart.mk
++++ b/target/product/runtime_libart.mk
+@@ -98,7 +98,7 @@ endif
+ #
+ # The thermal cutoff value is currently set to THERMAL_STATUS_MODERATE.
+ PRODUCT_SYSTEM_PROPERTIES += \
+-    dalvik.vm.usejit=true \
++    dalvik.vm.usejit=false \
+     dalvik.vm.dexopt.secondary=true \
+     dalvik.vm.dexopt.thermal-cutoff=2 \
+     dalvik.vm.appimageformat=lz4
+-- 
+2.43.0
+

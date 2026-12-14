@@ -1,0 +1,52 @@
+From e2fd25ebcf8bf45727b29206961e0bbb2f83de9c Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Fri, 15 Mar 2024 19:17:49 +0200
+Subject: [PATCH 08/11] customize AOT compiler filter adjustment logic
+
+- use "speed" compiler filter by default for system packages, including SystemUI and Launcher
+- allow to use "verify" instead of "speed" for system packages that have useEmbeddedDex=true
+AndroidManifest attribute (e.g. Auditor app). AOT compilation results are not executed for such
+packages, regardless of the used compiler filter
+- remove "speed-profile" override for current launcher. This override made third-party launchers
+use the interpreter-only mode if they didn't include a profile, since the ART JIT compiler is
+disabled on GrapheneOS
+
+Test for third-party launcher handling change:
+LPKG=<current launcher package name>
+- `adb shell pm delete-dexopt $LPKG` to delete its current optimized code, if any
+- `adb shell pm compile -r bg-dexopt $LPKG` to re-optimize it
+- `adb shell pm art dump $LPKG`. Observe that `status=speed`, not `speed-profile`
+---
+ .../java/com/android/server/art/Dexopter.java     | 15 ++++-----------
+ 1 file changed, 4 insertions(+), 11 deletions(-)
+
+diff --git a/libartservice/service/java/com/android/server/art/Dexopter.java b/libartservice/service/java/com/android/server/art/Dexopter.java
+index 55bffabf..1d18755f 100644
+--- a/libartservice/service/java/com/android/server/art/Dexopter.java
++++ b/libartservice/service/java/com/android/server/art/Dexopter.java
+@@ -405,18 +405,11 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
+     @NonNull
+     private String adjustCompilerFilter(
+             @NonNull String targetCompilerFilter, @NonNull DexInfoType dexInfo) {
+-        if ((mParams.getFlags() & ArtFlags.FLAG_FORCE_COMPILER_FILTER) == 0) {
+-            if (mInjector.isSystemUiPackage(mPkgState.getPackageName())) {
+-                String systemUiCompilerFilter = getSystemUiCompilerFilter();
+-                if (!systemUiCompilerFilter.isEmpty()) {
+-                    targetCompilerFilter = printAdjustCompilerFilterReason(targetCompilerFilter,
+-                            systemUiCompilerFilter, "the package is System UI", dexInfo.dexPath());
+-                }
+-            } else if (mInjector.isLauncherPackage(mPkgState.getPackageName())) {
+-                targetCompilerFilter = printAdjustCompilerFilterReason(targetCompilerFilter,
+-                        "speed-profile", "the package is a launcher package", dexInfo.dexPath());
+-            }
++        if (mPkgState.isSystem()) {
++            targetCompilerFilter = "speed";
++        }
+ 
++        if ((mParams.getFlags() & ArtFlags.FLAG_FORCE_COMPILER_FILTER) == 0) {
+             Callback<AdjustCompilerFilterCallback, Void> callback =
+                     mInjector.getConfig().getAdjustCompilerFilterCallback();
+             if (callback != null) {
+-- 
+2.43.0
+

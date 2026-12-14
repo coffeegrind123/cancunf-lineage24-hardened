@@ -1,0 +1,453 @@
+From e678bf6f9d2dcf485d821a0bb6288647ba8e09f7 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Mon, 23 Oct 2023 15:00:09 +0300
+Subject: [PATCH 119/121] add notification-based UI for the background dexopt
+ job
+
+- report job progress when it's running
+- prompt the user to restart optimized apps after job completion
+- schedule automatic restart of optimized apps via ActivityManager.killProcessesWhenImperceptible()
+in case they aren't restarted manually
+
+Change-Id: Ie540ea39e9e10ed43dfdf0eeed5c8b6f246eefbe
+
+[adapted for cancunf-lineage24-hardened: our tree lacks the GrapheneOS
+entries this commit sits next to (prototype and missing-permission
+notifications, Bluetooth auto-off) and has no string_ext.xml. Only this
+commit's own lines are added: the two channels in extraChannels(), the
+notification id, the public string names, and a string_ext.xml holding
+just its six strings. Code unchanged.]
+
+Change-Id: I6e4f250003e34d658428baa91ec3fc1723117f11
+---
+ .../SystemNotificationChannels.java           |   7 +
+ core/res/res/drawable/ic_error.xml            |  11 ++
+ core/res/res/drawable/ic_pending.xml          |  11 ++
+ core/res/res/drawable/ic_update.xml           |  11 ++
+ core/res/res/values/drawable_symbols.xml      |   6 +
+ core/res/res/values/public-ext.xml            |  18 ++
+ core/res/res/values/string_ext.xml            |  19 ++
+ proto/src/system_messages.proto               |   3 +
+ services/api/current.txt                      |   2 +
+ .../com/android/server/ext/BgDexoptUi.java    | 171 ++++++++++++++++++
+ .../server/pm/PackageManagerLocal.java        |   8 +
+ .../pm/local/PackageManagerLocalImpl.java     |  15 ++
+ 12 files changed, 282 insertions(+)
+ create mode 100644 core/res/res/drawable/ic_error.xml
+ create mode 100644 core/res/res/drawable/ic_pending.xml
+ create mode 100644 core/res/res/drawable/ic_update.xml
+ create mode 100644 core/res/res/values/drawable_symbols.xml
+ create mode 100644 core/res/res/values/string_ext.xml
+ create mode 100644 services/core/java/com/android/server/ext/BgDexoptUi.java
+
+diff --git a/core/java/com/android/internal/notification/SystemNotificationChannels.java b/core/java/com/android/internal/notification/SystemNotificationChannels.java
+index 3d77b0c687..d3accd2dc4 100644
+--- a/core/java/com/android/internal/notification/SystemNotificationChannels.java
++++ b/core/java/com/android/internal/notification/SystemNotificationChannels.java
+@@ -282,7 +282,14 @@ public class SystemNotificationChannels {
+ 
+     private SystemNotificationChannels() {}
+ 
++    public static final String BACKGROUND_DEXOPT_PROGRESS = "BACKGROUND_DEXOPT";
++    public static final String BACKGROUND_DEXOPT_COMPLETED = "BACKGROUND_DEXOPT_COMPLETED";
+     private static void extraChannels(Context ctx, List<NotificationChannel> dest) {
++        channel(ctx, BACKGROUND_DEXOPT_PROGRESS, R.string.bg_dexopt_notif_ch_title,
++            NotificationManager.IMPORTANCE_DEFAULT, true, dest);
++
++        channel(ctx, BACKGROUND_DEXOPT_COMPLETED, R.string.bg_dexopt_completed_notif_ch_title,
++            NotificationManager.IMPORTANCE_HIGH, true, dest);
+     }
+ 
+     private static NotificationChannel channel(Context ctx, String id, int nameRes, int importance, boolean silent, List<NotificationChannel> dest) {
+diff --git a/core/res/res/drawable/ic_error.xml b/core/res/res/drawable/ic_error.xml
+new file mode 100644
+index 0000000000..b02e99efeb
+--- /dev/null
++++ b/core/res/res/drawable/ic_error.xml
+@@ -0,0 +1,11 @@
++<!--"error" from Material Symbols-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="960"
++    android:viewportHeight="960"
++    android:tint="?attr/colorControlNormal">
++  <path
++      android:fillColor="@android:color/white"
++      android:pathData="M480,680Q497,680 508.5,668.5Q520,657 520,640Q520,623 508.5,611.5Q497,600 480,600Q463,600 451.5,611.5Q440,623 440,640Q440,657 451.5,668.5Q463,680 480,680ZM440,520L520,520L520,280L440,280L440,520ZM480,880Q397,880 324,848.5Q251,817 197,763Q143,709 111.5,636Q80,563 80,480Q80,397 111.5,324Q143,251 197,197Q251,143 324,111.5Q397,80 480,80Q563,80 636,111.5Q709,143 763,197Q817,251 848.5,324Q880,397 880,480Q880,563 848.5,636Q817,709 763,763Q709,817 636,848.5Q563,880 480,880ZM480,800Q614,800 707,707Q800,614 800,480Q800,346 707,253Q614,160 480,160Q346,160 253,253Q160,346 160,480Q160,614 253,707Q346,800 480,800ZM480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Z"/>
++</vector>
+diff --git a/core/res/res/drawable/ic_pending.xml b/core/res/res/drawable/ic_pending.xml
+new file mode 100644
+index 0000000000..410b2d7501
+--- /dev/null
++++ b/core/res/res/drawable/ic_pending.xml
+@@ -0,0 +1,11 @@
++<!--"pending" from Material Symbols-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="960"
++    android:viewportHeight="960"
++    android:tint="?attr/colorControlNormal">
++  <path
++      android:fillColor="@android:color/white"
++      android:pathData="M280,540Q305,540 322.5,522.5Q340,505 340,480Q340,455 322.5,437.5Q305,420 280,420Q255,420 237.5,437.5Q220,455 220,480Q220,505 237.5,522.5Q255,540 280,540ZM480,540Q505,540 522.5,522.5Q540,505 540,480Q540,455 522.5,437.5Q505,420 480,420Q455,420 437.5,437.5Q420,455 420,480Q420,505 437.5,522.5Q455,540 480,540ZM680,540Q705,540 722.5,522.5Q740,505 740,480Q740,455 722.5,437.5Q705,420 680,420Q655,420 637.5,437.5Q620,455 620,480Q620,505 637.5,522.5Q655,540 680,540ZM480,880Q397,880 324,848.5Q251,817 197,763Q143,709 111.5,636Q80,563 80,480Q80,397 111.5,324Q143,251 197,197Q251,143 324,111.5Q397,80 480,80Q563,80 636,111.5Q709,143 763,197Q817,251 848.5,324Q880,397 880,480Q880,563 848.5,636Q817,709 763,763Q709,817 636,848.5Q563,880 480,880ZM480,800Q614,800 707,707Q800,614 800,480Q800,346 707,253Q614,160 480,160Q346,160 253,253Q160,346 160,480Q160,614 253,707Q346,800 480,800ZM480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Q480,480 480,480Z"/>
++</vector>
+diff --git a/core/res/res/drawable/ic_update.xml b/core/res/res/drawable/ic_update.xml
+new file mode 100644
+index 0000000000..8574d79d58
+--- /dev/null
++++ b/core/res/res/drawable/ic_update.xml
+@@ -0,0 +1,11 @@
++<!--"update" from Material Symbols-->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="960"
++    android:viewportHeight="960"
++    android:tint="?attr/colorControlNormal">
++  <path
++      android:fillColor="@android:color/white"
++      android:pathData="M480,840Q405,840 339.5,811.5Q274,783 225.5,734.5Q177,686 148.5,620.5Q120,555 120,480Q120,405 148.5,339.5Q177,274 225.5,225.5Q274,177 339.5,148.5Q405,120 480,120Q562,120 635.5,155Q709,190 760,254L760,160L840,160L840,400L600,400L600,320L710,320Q669,264 609,232Q549,200 480,200Q363,200 281.5,281.5Q200,363 200,480Q200,597 281.5,678.5Q363,760 480,760Q585,760 663.5,692Q742,624 756,520L838,520Q823,657 720.5,748.5Q618,840 480,840ZM592,648L440,496L440,280L520,280L520,464L648,592L592,648Z"/>
++</vector>
+diff --git a/core/res/res/values/drawable_symbols.xml b/core/res/res/values/drawable_symbols.xml
+new file mode 100644
+index 0000000000..8b0c7b9ba5
+--- /dev/null
++++ b/core/res/res/values/drawable_symbols.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <java-symbol type="drawable" name="ic_update" />
++    <java-symbol type="drawable" name="ic_pending" />
++    <java-symbol type="drawable" name="ic_error" />
++</resources>
+diff --git a/core/res/res/values/public-ext.xml b/core/res/res/values/public-ext.xml
+index 6aafd6bc14..c4163800b5 100644
+--- a/core/res/res/values/public-ext.xml
++++ b/core/res/res/values/public-ext.xml
+@@ -9,6 +9,12 @@
+     </staging-public-group>
+ 
+     <staging-public-group type="drawable" first-id="0x0194f000">
++        <!-- @hide -->
++        <public name="ic_update"/>
++        <!-- @hide -->
++        <public name="ic_pending"/>
++        <!-- @hide -->
++        <public name="ic_error"/>
+     </staging-public-group>
+ 
+     <staging-public-group type="integer" first-id="0x018ef000">
+@@ -21,5 +27,17 @@
+         <public name="aerr_show_details"/>
+         <!-- @hide -->
+         <public name="config_gnssPsdsType"/>
++        <!-- @hide -->
++        <public name="bg_dexopt_notif_ch_title"/>
++        <!-- @hide -->
++        <public name="bg_dexopt_notif_title"/>
++        <!-- @hide -->
++        <public name="bg_dexopt_notif_text"/>
++        <!-- @hide -->
++        <public name="bg_dexopt_completed_notif_ch_title"/>
++        <!-- @hide -->
++        <public name="bg_dexopt_completed_notif_title"/>
++        <!-- @hide -->
++        <public name="bg_dexopt_completed_notif_text"/>
+     </staging-public-group>
+ </resources>
+diff --git a/core/res/res/values/string_ext.xml b/core/res/res/values/string_ext.xml
+new file mode 100644
+index 0000000000..59aec901b3
+--- /dev/null
++++ b/core/res/res/values/string_ext.xml
+@@ -0,0 +1,19 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="bg_dexopt_notif_ch_title">Optimizing apps</string>
++    <java-symbol type="string" name="bg_dexopt_notif_ch_title" />
++
++    <string name="bg_dexopt_notif_title">Optimizing apps (%1$d of %2$d)</string>
++    <java-symbol type="string" name="bg_dexopt_notif_title" />
++    <string name="bg_dexopt_notif_text">Device performance might be slower until app optimization completes</string>
++    <java-symbol type="string" name="bg_dexopt_notif_text" />
++
++    <string name="bg_dexopt_completed_notif_ch_title">App optimization has completed</string>
++    <java-symbol type="string" name="bg_dexopt_completed_notif_ch_title" />
++
++    <string name="bg_dexopt_completed_notif_title">App restart is required</string>
++    <java-symbol type="string" name="bg_dexopt_completed_notif_title" />
++    <string name="bg_dexopt_completed_notif_text">App optimization has completed. Tap to restart apps that were optimized.</string>
++    <java-symbol type="string" name="bg_dexopt_completed_notif_text" />
++
++</resources>
+diff --git a/proto/src/system_messages.proto b/proto/src/system_messages.proto
+index 1a8ae674b8..ed6061a933 100644
+--- a/proto/src/system_messages.proto
++++ b/proto/src/system_messages.proto
+@@ -318,6 +318,9 @@ message SystemMessage {
+     // Package: android
+     NOTE_WRONG_HSUM_STATUS = 77;
+ 
++    // See com.android.server.ext.BgDexoptUi
++    // Package: android
++    NOTE_BACKGROUND_DEXOPT = 501;
+     // ADD_NEW_IDS_ABOVE_THIS_LINE
+     // Legacy IDs with arbitrary values appear below
+     // Legacy IDs existed as stable non-conflicting constants prior to the O release
+diff --git a/services/api/current.txt b/services/api/current.txt
+index 79ed2e3d1e..a1befb7b32 100644
+--- a/services/api/current.txt
++++ b/services/api/current.txt
+@@ -85,6 +85,8 @@ package com.android.server.pm {
+ 
+   public interface PackageManagerLocal {
+     method public void addGosPackageStateChangeCallback(@NonNull com.android.server.pm.PackageManagerLocal.GosPackageStateChangeCallback);
++    method public void onBgDexoptCompleted(@Nullable Object, long);
++    method public void onBgDexoptProgressUpdate(long, int, int, int);
+     method public void reconcileSdkData(@Nullable String, @NonNull String, @NonNull java.util.List<String>, int, int, int, @NonNull String, int) throws java.io.IOException;
+     method public boolean removeGosPackageStateChangeCallback(@NonNull com.android.server.pm.PackageManagerLocal.GosPackageStateChangeCallback);
+     method @NonNull public com.android.server.pm.PackageManagerLocal.FilteredSnapshot withFilteredSnapshot();
+diff --git a/services/core/java/com/android/server/ext/BgDexoptUi.java b/services/core/java/com/android/server/ext/BgDexoptUi.java
+new file mode 100644
+index 0000000000..c3791f9060
+--- /dev/null
++++ b/services/core/java/com/android/server/ext/BgDexoptUi.java
+@@ -0,0 +1,171 @@
++package com.android.server.ext;
++
++import android.annotation.ElapsedRealtimeLong;
++import android.annotation.Nullable;
++import android.app.ActivityManager;
++import android.app.ActivityManager.RunningAppProcessInfo;
++import android.app.Notification;
++import android.app.NotificationManager;
++import android.content.Context;
++import android.content.Intent;
++import android.content.pm.PackageManagerInternal;
++import android.os.Bundle;
++import android.os.SystemClock;
++import android.util.Slog;
++
++import com.android.internal.R;
++import com.android.internal.messages.nano.SystemMessageProto;
++import com.android.internal.notification.SystemNotificationChannels;
++import com.android.server.LocalServices;
++import com.android.server.art.model.DexoptResult;
++import com.android.server.pm.PackageManagerService;
++
++import java.util.ArrayList;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Map;
++import java.util.stream.Collectors;
++
++import static java.util.Objects.requireNonNull;
++
++public class BgDexoptUi {
++    static final String TAG = BgDexoptUi.class.getSimpleName();
++
++    private static final int NOTIF_ID = SystemMessageProto.SystemMessage.NOTE_BACKGROUND_DEXOPT;
++
++    public static void onBgDexoptProgressUpdate(PackageManagerService pm, @ElapsedRealtimeLong long start,
++                                                int percentage, int current, int total) {
++        long elapsedMs = SystemClock.elapsedRealtime() - start;
++        if (elapsedMs < 15_000) {
++            Slog.d(TAG, "skipping progress update, elapsed time since start: " + elapsedMs + " ms");
++            return;
++        }
++
++        Context ctx = pm.getContext();
++
++        var b = new Notification.Builder(ctx, SystemNotificationChannels.BACKGROUND_DEXOPT_PROGRESS);
++        b.setSmallIcon(R.drawable.ic_update);
++        b.setContentTitle(ctx.getString(R.string.bg_dexopt_notif_title, current, total));
++        b.setContentText(ctx.getText(R.string.bg_dexopt_notif_text));
++        b.setProgress(total, current, false);
++        b.setOngoing(true);
++        b.setOnlyAlertOnce(true);
++        showNotif(ctx, b);
++    }
++
++    // null result indicates an error, durationMs parameter is invalid in that case
++    public static void onBgDexoptCompleted(PackageManagerService pm, @Nullable Map<Integer, DexoptResult> resultsByPass, long durationMs) {
++        Context ctx = pm.getContext();
++
++        var notifM = ctx.getSystemService(NotificationManager.class);
++        if (notifM != null) {
++            notifM.cancel(NOTIF_ID);
++        }
++
++        if (resultsByPass == null) {
++            return;
++        }
++
++        HashSet<String> changedPackages = getChangedPackages(resultsByPass);
++
++        Slog.d(TAG, "onBgDexoptCompleted: number of changedPackages: " + changedPackages.size());
++
++        if (changedPackages.isEmpty()) {
++            return;
++        }
++
++        // in case user doesn't tap on the notification
++        killProcessesWhenImperceptible(ctx, changedPackages);
++
++        var b = new Notification.Builder(ctx, SystemNotificationChannels.BACKGROUND_DEXOPT_COMPLETED);
++        b.setSmallIcon(R.drawable.ic_pending);
++        b.setContentTitle(ctx.getText(R.string.bg_dexopt_completed_notif_title));
++        b.setStyle(new Notification.BigTextStyle());
++        b.setContentText(ctx.getString(R.string.bg_dexopt_completed_notif_text));
++        b.setAutoCancel(true);
++
++        var args = new Bundle();
++        args.putStringArrayList(Intent.EXTRA_PACKAGES, new ArrayList<>(changedPackages));
++        b.setContentIntent(IntentReceiver.getPendingIntent(
++                NotifActionReceiver.class, NotifActionReceiver::new, args, ctx));
++
++        showNotif(ctx, b);
++    }
++
++    static class NotifActionReceiver extends IntentReceiver {
++        @Override
++        public void onReceive(Context ctx, Bundle args) {
++            HashSet<String> set = new HashSet<>(args.getStringArrayList(Intent.EXTRA_PACKAGES));
++            var am = requireNonNull(ctx.getSystemService(ActivityManager.class));
++
++            for (RunningAppProcessInfo proc : getDependantAppProcesses(am, set)) {
++                am.killUid(proc.uid, "bg-dexopt-completed");
++            }
++        }
++    }
++
++    private static void killProcessesWhenImperceptible(Context ctx, HashSet<String> changedPackages) {
++        var am = requireNonNull(ctx.getSystemService(ActivityManager.class));
++        List<RunningAppProcessInfo> affected = getDependantAppProcesses(am, changedPackages);
++        int[] pids = affected.stream().mapToInt(e -> e.pid).toArray();
++        am.killProcessesWhenImperceptible(pids, "imperceptible-after-bg-dexopt");
++    }
++
++    private static HashSet<String> getChangedPackages(Map<Integer, DexoptResult> resultsByPass) {
++        var pm = LocalServices.getService(PackageManagerInternal.class);
++
++        var set = new HashSet<String>(200);
++
++        for (DexoptResult dexoptResult : resultsByPass.values()) {
++            var results = dexoptResult.getPackageDexoptResults();
++
++            for (DexoptResult.PackageDexoptResult r : results) {
++                if (!r.hasUpdatedArtifacts()) {
++                    continue;
++                }
++
++                String pkgName = r.getPackageName();
++                var psi = pm.getPackageStateInternal(pkgName);
++                if (psi == null || psi.isSystem()) {
++                    continue;
++                }
++                for (DexoptResult.DexContainerFileDexoptResult cr : r.getDexContainerFileDexoptResults()) {
++                    Slog.d(TAG, cr.toString());
++                    if (cr.getDexContainerFile().endsWith("base.apk") && cr.getStatus() == DexoptResult.DEXOPT_PERFORMED) {
++                        set.add(r.getPackageName());
++                        break;
++                    }
++                }
++            }
++        }
++
++        return set;
++    }
++
++    private static List<RunningAppProcessInfo> getDependantAppProcesses(ActivityManager am, HashSet<String> pkgs) {
++        return am.getRunningAppProcesses().stream()
++            .filter(proc -> containsAny(pkgs, proc.pkgList) || containsAny(pkgs, proc.pkgDeps))
++            .collect(Collectors.toList());
++    }
++
++    private static void showNotif(Context ctx, Notification.Builder notif) {
++        var nm = ctx.getSystemService(NotificationManager.class);
++        if (nm == null) {
++            Slog.e(TAG, "NotificationManager is null");
++        } else {
++            nm.notify(NOTIF_ID, notif.build());
++        }
++    }
++
++    private static boolean containsAny(HashSet<String> set, @Nullable String[] arr) {
++        if (arr == null) {
++            return false;
++        }
++        for (String s : arr) {
++            if (set.contains(s)) {
++                return true;
++            }
++        }
++        return false;
++    }
++}
+diff --git a/services/core/java/com/android/server/pm/PackageManagerLocal.java b/services/core/java/com/android/server/pm/PackageManagerLocal.java
+index 694c24cd27..3fae40484a 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerLocal.java
++++ b/services/core/java/com/android/server/pm/PackageManagerLocal.java
+@@ -16,6 +16,7 @@
+ 
+ package com.android.server.pm;
+ 
++import android.annotation.ElapsedRealtimeLong;
+ import android.annotation.IntDef;
+ import android.annotation.NonNull;
+ import android.annotation.Nullable;
+@@ -292,4 +293,11 @@ public interface PackageManagerLocal {
+         @Override
+         void close();
+     }
++
++    void onBgDexoptProgressUpdate(@ElapsedRealtimeLong long start, int percentage, int current, int total);
++
++    void onBgDexoptCompleted(
++            // Map<Integer, com.android.server.art.model.DexoptResult>
++            @Nullable Object dexOptResultByPass,
++            long durationMs);
+ }
+diff --git a/services/core/java/com/android/server/pm/local/PackageManagerLocalImpl.java b/services/core/java/com/android/server/pm/local/PackageManagerLocalImpl.java
+index 44c3ddc062..02f70fc489 100644
+--- a/services/core/java/com/android/server/pm/local/PackageManagerLocalImpl.java
++++ b/services/core/java/com/android/server/pm/local/PackageManagerLocalImpl.java
+@@ -17,6 +17,7 @@
+ package com.android.server.pm.local;
+ 
+ import android.annotation.CallSuper;
++import android.annotation.ElapsedRealtimeLong;
+ import android.annotation.NonNull;
+ import android.annotation.Nullable;
+ import android.annotation.UserIdInt;
+@@ -28,6 +29,8 @@ import android.os.UserHandle;
+ import android.util.ArrayMap;
+ import android.util.apk.ApkSignatureVerifier;
+ 
++import com.android.server.art.model.DexoptResult;
++import com.android.server.ext.BgDexoptUi;
+ import com.android.server.pm.Computer;
+ import com.android.server.pm.PackageManagerLocal;
+ import com.android.server.pm.PackageManagerService;
+@@ -331,4 +334,16 @@ public class PackageManagerLocalImpl implements PackageManagerLocal {
+             return mFilteredPackageStates;
+         }
+     }
++
++    @Override
++    public void onBgDexoptProgressUpdate(@ElapsedRealtimeLong long start, int percentage, int current, int total) {
++        BgDexoptUi.onBgDexoptProgressUpdate(mService, start, percentage, current, total);
++    }
++
++    @Override
++    public void onBgDexoptCompleted(@Nullable Object dexOptResultByPass, long durationMs) {
++        // DexoptResult can't be used as a parameter in PackageManagerLocal interface, it's declared
++        // in libartservice
++        BgDexoptUi.onBgDexoptCompleted(mService, (Map<Integer, DexoptResult>) dexOptResultByPass, durationMs);
++    }
+ }
+-- 
+2.43.0
+

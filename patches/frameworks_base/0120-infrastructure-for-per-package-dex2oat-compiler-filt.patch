@@ -1,0 +1,82 @@
+From 22541b14402d775c45fed511734776e6a3b865ee Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Tue, 31 Oct 2023 14:36:27 +0200
+Subject: [PATCH 120/121] infrastructure for per-package dex2oat compiler
+ filter overrides
+
+---
+ services/api/current.txt                        |  1 +
+ .../android/server/pm/PackageManagerLocal.java  |  6 ++++++
+ .../pm/local/PackageManagerLocalImpl.java       | 17 +++++++++++++++++
+ 3 files changed, 24 insertions(+)
+
+diff --git a/services/api/current.txt b/services/api/current.txt
+index a1befb7b32..00cff22d3f 100644
+--- a/services/api/current.txt
++++ b/services/api/current.txt
+@@ -85,6 +85,7 @@ package com.android.server.pm {
+ 
+   public interface PackageManagerLocal {
+     method public void addGosPackageStateChangeCallback(@NonNull com.android.server.pm.PackageManagerLocal.GosPackageStateChangeCallback);
++    method @Nullable public String maybeOverrideCompilerFilter(@NonNull String, @NonNull com.android.server.pm.pkg.AndroidPackage, @NonNull Object);
+     method public void onBgDexoptCompleted(@Nullable Object, long);
+     method public void onBgDexoptProgressUpdate(long, int, int, int);
+     method public void reconcileSdkData(@Nullable String, @NonNull String, @NonNull java.util.List<String>, int, int, int, @NonNull String, int) throws java.io.IOException;
+diff --git a/services/core/java/com/android/server/pm/PackageManagerLocal.java b/services/core/java/com/android/server/pm/PackageManagerLocal.java
+index 3fae40484a..0c25449040 100644
+--- a/services/core/java/com/android/server/pm/PackageManagerLocal.java
++++ b/services/core/java/com/android/server/pm/PackageManagerLocal.java
+@@ -29,6 +29,7 @@ import android.os.Binder;
+ import android.os.Handler;
+ import android.os.UserHandle;
+ 
++import com.android.server.pm.pkg.AndroidPackage;
+ import com.android.server.pm.pkg.PackageState;
+ import com.android.server.pm.pkg.SharedUserApi;
+ import com.android.server.pm.snapshot.PackageDataSnapshot;
+@@ -300,4 +301,9 @@ public interface PackageManagerLocal {
+             // Map<Integer, com.android.server.art.model.DexoptResult>
+             @Nullable Object dexOptResultByPass,
+             long durationMs);
++
++    @Nullable
++    String maybeOverrideCompilerFilter(@NonNull String origFilter, @NonNull AndroidPackage pkg,
++                                       // com.android.server.art.model.DexoptParams
++                                       @NonNull Object dexoptParams);
+ }
+diff --git a/services/core/java/com/android/server/pm/local/PackageManagerLocalImpl.java b/services/core/java/com/android/server/pm/local/PackageManagerLocalImpl.java
+index 02f70fc489..ee2805fefc 100644
+--- a/services/core/java/com/android/server/pm/local/PackageManagerLocalImpl.java
++++ b/services/core/java/com/android/server/pm/local/PackageManagerLocalImpl.java
+@@ -29,6 +29,7 @@ import android.os.UserHandle;
+ import android.util.ArrayMap;
+ import android.util.apk.ApkSignatureVerifier;
+ 
++import com.android.server.art.model.DexoptParams;
+ import com.android.server.art.model.DexoptResult;
+ import com.android.server.ext.BgDexoptUi;
+ import com.android.server.pm.Computer;
+@@ -346,4 +347,20 @@ public class PackageManagerLocalImpl implements PackageManagerLocal {
+         // in libartservice
+         BgDexoptUi.onBgDexoptCompleted(mService, (Map<Integer, DexoptResult>) dexOptResultByPass, durationMs);
+     }
++
++    @Nullable
++    @Override
++    public String maybeOverrideCompilerFilter(@NonNull String origFilter, @NonNull AndroidPackage pkg,
++                                              @NonNull Object dexoptParamsR) {
++        final String TAG = "maybeOverrideCompilerFilter";
++        final String speedFilter = "speed";
++
++        if (speedFilter.equals(origFilter)) {
++            return null;
++        }
++
++        var dexoptParams = (DexoptParams) dexoptParamsR;
++
++        return null;
++    }
+ }
+-- 
+2.43.0
+

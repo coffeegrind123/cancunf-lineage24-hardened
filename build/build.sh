@@ -66,7 +66,9 @@ docker run --rm --name "$NAME" \
         teepid=$!
         ccache -M 50G >/dev/null
         cd /lin/src
-        export WITH_DEXPREOPT=false
+        # No WITH_DEXPREOPT=false: the ART JIT is off (GrapheneOS build/make
+        # 5672822155), so everything is compiled ahead of time, and build/make
+        # 74d9e46e47 forces dex preopt on.
         # A real build number per build. Left unset, it is "eng.<user>": the
         # incremental still changes (it falls back to the date), but the build
         # fingerprint stays identical across builds, so PackageManagerService

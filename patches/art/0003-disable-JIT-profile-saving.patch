@@ -1,0 +1,25 @@
+From d8f74fc7e2538de45ae94cc563fa2cb116fa33d1 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Fri, 6 Oct 2023 21:49:53 +0300
+Subject: [PATCH 03/11] disable JIT profile saving
+
+---
+ runtime/jit/profile_saver_options.h | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/runtime/jit/profile_saver_options.h b/runtime/jit/profile_saver_options.h
+index 707ebf48..37f29cb4 100644
+--- a/runtime/jit/profile_saver_options.h
++++ b/runtime/jit/profile_saver_options.h
+@@ -71,7 +71,7 @@ struct ProfileSaverOptions {
+         wait_for_jit_notifications_to_save_(wait_for_jit_notifications_to_save) {}
+ 
+   bool IsEnabled() const {
+-    return enabled_;
++    return false;
+   }
+   void SetEnabled(bool enabled) {
+     enabled_ = enabled;
+-- 
+2.43.0
+

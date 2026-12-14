@@ -1,0 +1,33 @@
+From a8e934edeb90113dc759007d7701db2c9d4e1c38 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Fri, 13 Oct 2023 21:37:35 +0300
+Subject: [PATCH 13/13] use "speed-profile" compiler filter for boot-after-ota
+ dexopt
+
+otapreopt is currently broken, which massively slows down post-OTA boot when there's a large amount
+of optimizable code in user apps.
+
+Compilation with the "speed" compiler filter is now performed asynchronously, after boot.
+
+Most of the system packages are not affected by this change, since they use dexpreopted code from
+the system image.
+---
+ target/product/runtime_libart.mk | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/target/product/runtime_libart.mk b/target/product/runtime_libart.mk
+index 993d876b8..0299ac6b3 100644
+--- a/target/product/runtime_libart.mk
++++ b/target/product/runtime_libart.mk
+@@ -116,7 +116,7 @@ PRODUCT_SYSTEM_PROPERTIES += \
+ PRODUCT_SYSTEM_PROPERTIES += \
+     pm.dexopt.post-boot?=speed \
+     pm.dexopt.first-boot=speed \
+-    pm.dexopt.boot-after-ota=speed \
++    pm.dexopt.boot-after-ota=speed-profile \
+     pm.dexopt.boot-after-mainline-update?=speed \
+     pm.dexopt.install?=speed \
+     pm.dexopt.install-fast?=speed \
+-- 
+2.43.0
+

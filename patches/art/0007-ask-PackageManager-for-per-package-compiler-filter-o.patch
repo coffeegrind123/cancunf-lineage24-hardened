@@ -1,0 +1,35 @@
+From 502845a98b60b080d648b37ec1b10b6184883f33 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Tue, 31 Oct 2023 14:36:38 +0200
+Subject: [PATCH 07/11] ask PackageManager for per-package compiler filter
+ overrides
+
+---
+ .../service/java/com/android/server/art/Dexopter.java | 11 +++++++++++
+ 1 file changed, 11 insertions(+)
+
+diff --git a/libartservice/service/java/com/android/server/art/Dexopter.java b/libartservice/service/java/com/android/server/art/Dexopter.java
+index 8fd85bd3..55bffabf 100644
+--- a/libartservice/service/java/com/android/server/art/Dexopter.java
++++ b/libartservice/service/java/com/android/server/art/Dexopter.java
+@@ -471,6 +471,17 @@ public abstract class Dexopter<DexInfoType extends DetailedDexInfo> {
+                     "the user requests to ignore the profile", dexInfo.dexPath());
+         }
+ 
++        // pre-reboot dexopt runs ART code from next OTA update, it doesn't have access to
++        // system_server code
++        if (!ReasonMapping.REASON_PRE_REBOOT_DEXOPT.equals(mParams.getReason())) {
++            String override = mInjector.getPackageManagerLocal()
++                    .maybeOverrideCompilerFilter(targetCompilerFilter, mPkg, mParams);
++
++            if (override != null) {
++                return override;
++            }
++        }
++
+         return targetCompilerFilter;
+     }
+ 
+-- 
+2.43.0
+

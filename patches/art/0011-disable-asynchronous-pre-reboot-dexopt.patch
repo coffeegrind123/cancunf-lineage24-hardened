@@ -1,0 +1,30 @@
+From 265e31b076cf3fda51ed4e36cb95d0b45fefecff Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Sun, 20 Jul 2025 19:33:06 +0300
+Subject: [PATCH 11/11] disable asynchronous pre-reboot dexopt
+
+Properly adapting to the async pre-reboot dexopt requires extensive changes.
+---
+ .../java/com/android/server/art/PreRebootDexoptJob.java     | 6 +-----
+ 1 file changed, 1 insertion(+), 5 deletions(-)
+
+diff --git a/libartservice/service/java/com/android/server/art/PreRebootDexoptJob.java b/libartservice/service/java/com/android/server/art/PreRebootDexoptJob.java
+index 30569f35..3c71f702 100644
+--- a/libartservice/service/java/com/android/server/art/PreRebootDexoptJob.java
++++ b/libartservice/service/java/com/android/server/art/PreRebootDexoptJob.java
+@@ -688,11 +688,7 @@ public class PreRebootDexoptJob implements ArtServiceJobInterface {
+     }
+ 
+     private boolean isAsyncForOta() {
+-        if (mInjector.isAtLeastB()) {
+-            return true;
+-        }
+-        // Legacy flag in Android V.
+-        return SystemProperties.getBoolean("dalvik.vm.pr_dexopt_async_for_ota", false /* def */);
++        return false;
+     }
+ 
+     private int getHybridModeSyncTimeLimitMillis() {
+-- 
+2.43.0
+

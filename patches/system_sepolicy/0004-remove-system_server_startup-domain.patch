@@ -1,0 +1,130 @@
+From 7fc1947663c9de0f5a23ffb6b42a6b9b21509a9d Mon Sep 17 00:00:00 2001
+From: Daniel Micay <danielmicay@gmail.com>
+Date: Wed, 26 Feb 2020 06:19:11 -0500
+Subject: [PATCH] remove system_server_startup domain
+
+APEX isn't used for out-of-band updates by GrapheneOS, so this extra
+attack surface is not required.
+---
+ private/domain.te                |  1 -
+ private/seapp_contexts           |  4 +---
+ private/system_server.te         |  6 ------
+ private/system_server_startup.te | 26 --------------------------
+ private/zygote.te                |  6 +++---
+ 5 files changed, 4 insertions(+), 39 deletions(-)
+ delete mode 100644 private/system_server_startup.te
+
+diff --git a/private/domain.te b/private/domain.te
+index 7d5869e16..ace33927a 100644
+--- a/private/domain.te
++++ b/private/domain.te
+@@ -1963,7 +1963,6 @@ neverallow {
+     with_asan(`-asan_extract')
+     -shell
+     userdebug_or_eng(`-su')
+-    -system_server_startup # for memfd backed executable regions
+     -app_zygote
+     -native_app_zygote
+     -webview_zygote
+diff --git a/private/seapp_contexts b/private/seapp_contexts
+index 8bfb10173..12446ad89 100644
+--- a/private/seapp_contexts
++++ b/private/seapp_contexts
+@@ -125,9 +125,7 @@
+ 
+ # only the system server can be assigned the system_server domains
+ neverallow isSystemServer=false domain=system_server
+-neverallow isSystemServer=false domain=system_server_startup
+ neverallow isSystemServer="" domain=system_server
+-neverallow isSystemServer="" domain=system_server_startup
+ 
+ # system domains should never be assigned outside of system uid
+ neverallow user=((?!system).)* domain=system_app
+@@ -162,7 +160,7 @@ neverallow user=shell name=((?!com\.android\.shell).)*
+ # Ephemeral Apps must run in the ephemeral_app domain
+ neverallow isEphemeralApp=true domain=((?!ephemeral_app).)*
+ 
+-isSystemServer=true domain=system_server_startup
++isSystemServer=true domain=system_server
+ 
+ # sdksandbox must run in an sdksandbox domain
+ neverallow user=_sdksandbox domain=((?!sdk_sandbox).)*
+diff --git a/private/system_server.te b/private/system_server.te
+index 355e5b9a2..a47feacc3 100644
+--- a/private/system_server.te
++++ b/private/system_server.te
+@@ -1584,12 +1584,6 @@ neverallow system_server { ashmem_device ashmem_libcutils_device }:chr_file exec
+ neverallow system_server system_server_tmpfs:file execute;
+ neverallow system_server system_server:memfd_file execute;
+ 
+-# Resources handed off by system_server_startup
+-allow system_server system_server_startup:fd use;
+-allow system_server system_server_startup_tmpfs:file { read write map };
+-allow system_server system_server_startup:memfd_file { read write map };
+-allow system_server system_server_startup:unix_dgram_socket write;
+-
+ # Allow system server to communicate to apexd
+ allow system_server apex_service:service_manager find;
+ allow system_server apexd:binder call;
+diff --git a/private/system_server_startup.te b/private/system_server_startup.te
+deleted file mode 100644
+index ba61048bb..000000000
+--- a/private/system_server_startup.te
++++ /dev/null
+@@ -1,26 +0,0 @@
+-type system_server_startup, domain, coredomain;
+-type system_server_startup_tmpfs, file_type;
+-
+-tmpfs_domain(system_server_startup)
+-
+-# Create JIT memory
+-allow system_server_startup self:process execmem;
+-allow system_server_startup system_server_startup_tmpfs:file { execute read write open map };
+-allow system_server_startup system_server_startup:memfd_file execute;
+-
+-# Allow to pick up integrity-checked artifacts from the ART APEX dalvik cache.
+-allow system_server_startup apex_art_data_file:dir r_dir_perms;
+-allow system_server_startup apex_art_data_file:file { r_file_perms execute };
+-
+-# Allow system_server_startup to run setcon() and enter the
+-# system_server domain
+-allow system_server_startup self:process setcurrent;
+-allow system_server_startup system_server:process dyntransition;
+-
+-# Child of the zygote.
+-allow system_server zygote:fd use;
+-allow system_server_startup zygote:process sigchld;
+-
+-# Allow query ART device config properties
+-get_prop(system_server_startup, device_config_runtime_native_boot_prop)
+-get_prop(system_server_startup, device_config_runtime_native_prop)
+diff --git a/private/zygote.te b/private/zygote.te
+index d67867936..039cf0efe 100644
+--- a/private/zygote.te
++++ b/private/zygote.te
+@@ -15,7 +15,7 @@ allow zygote self:global_capability_class_set setpcap;
+ 
+ # Switch SELinux context to app domains.
+ allow zygote self:process setcurrent;
+-allow zygote system_server_startup:process dyntransition;
++allow zygote system_server:process dyntransition;
+ allow zygote appdomain:process dyntransition;
+ allow zygote webview_zygote:process dyntransition;
+ allow zygote app_zygote:process dyntransition;
+@@ -283,11 +283,11 @@ allow zygote self:global_capability_class_set sys_nice;
+ # written on appdomain are applied to all app processes.
+ # This is achieved by ensuring that it is impossible for zygote to
+ # setcon (dyntransition) to any types other than those associated
+-# with appdomain plus system_server_startup, webview_zygote and
++# with appdomain plus system_server, webview_zygote and
+ # app_zygote.
+ neverallow zygote ~{
+   appdomain
+-  system_server_startup
++  system_server
+   webview_zygote
+   app_zygote
+ }:process dyntransition;
+-- 
+2.43.0
+

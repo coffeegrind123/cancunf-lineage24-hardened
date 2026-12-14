@@ -1,0 +1,145 @@
+From dd14306631597b43ab7fe56362240feedb799be9 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Mon, 23 Oct 2023 15:54:37 +0300
+Subject: [PATCH 06/11] report progress of the initial BackgroundDexoptJob to
+ PackageManager
+
+---
+ .../server/art/BackgroundDexoptJob.java       | 12 +++-
+ .../com/android/server/art/DexoptHelper.java  | 16 +++++-
+ .../com/android/server/art/DexoptHooks.java   | 56 +++++++++++++++++++
+ 3 files changed, 81 insertions(+), 3 deletions(-)
+ create mode 100644 libartservice/service/java/com/android/server/art/DexoptHooks.java
+
+diff --git a/libartservice/service/java/com/android/server/art/BackgroundDexoptJob.java b/libartservice/service/java/com/android/server/art/BackgroundDexoptJob.java
+index 08b7b81a..7b645bf8 100644
+--- a/libartservice/service/java/com/android/server/art/BackgroundDexoptJob.java
++++ b/libartservice/service/java/com/android/server/art/BackgroundDexoptJob.java
+@@ -174,7 +174,17 @@ public class BackgroundDexoptJob implements ArtServiceJobInterface {
+             throw new IllegalStateException("This job cannot be scheduled");
+         }
+ 
+-        start();
++        start(jobType).thenAcceptAsync(result -> {
++            Map<Integer, DexoptResult> dr = null;
++            long durationMs = 0L;
++            if (result instanceof CompletedResult r) {
++                dr = r.dexoptResultByPass();
++                for (Long v : r.durationMsByPass().values()) {
++                    durationMs += v.longValue();
++                }
++            }
++            mInjector.getPackageManagerLocal().onBgDexoptCompleted(dr, durationMs);
++        });
+ 
+         if (SystemProperties.getBoolean("pm.dexopt.disable_bg_dexopt", false /* def */)) {
+             AsLog.i("Job is disabled by system property 'pm.dexopt.disable_bg_dexopt'");
+diff --git a/libartservice/service/java/com/android/server/art/DexoptHelper.java b/libartservice/service/java/com/android/server/art/DexoptHelper.java
+index 5b231a4c..f711571f 100644
+--- a/libartservice/service/java/com/android/server/art/DexoptHelper.java
++++ b/libartservice/service/java/com/android/server/art/DexoptHelper.java
+@@ -58,6 +58,7 @@ import java.util.Queue;
+ import java.util.Set;
+ import java.util.concurrent.CompletableFuture;
+ import java.util.concurrent.Executor;
++import java.util.concurrent.Executors;
+ import java.util.concurrent.atomic.AtomicInteger;
+ import java.util.function.Consumer;
+ import java.util.function.Function;
+@@ -103,10 +104,9 @@ public class DexoptHelper {
+             @NonNull List<String> packageNames, @NonNull DexoptParams params,
+             @NonNull CancellationSignal cancellationSignal, @NonNull Executor dexoptExecutor,
+             @Nullable Executor progressCallbackExecutor,
+-            @Nullable Consumer<OperationProgress> progressCallback) {
++            @Nullable Consumer<OperationProgress> origProgressCallback) {
+         Integer overallStatus =
+                 cancellationSignal.isCanceled() ? DexoptResult.DEXOPT_CANCELLED : null;
+-
+         List<PackageState> pkgStates = getPackageStates(snapshot, packageNames,
+                 (params.getFlags() & ArtFlags.FLAG_SHOULD_INCLUDE_DEPENDENCIES) != 0);
+         // TODO(jiakaiz): Find out whether this is still needed.
+@@ -148,7 +148,19 @@ public class DexoptHelper {
+                 }, dexoptExecutor));
+             }
+ 
++            Consumer<OperationProgress> progressCallback =
++                DexoptHooks.maybeWrapDexoptProgressCallback(params, origProgressCallback);
++
+             if (progressCallback != null) {
++                if (progressCallbackExecutor == null) {
++                    if (origProgressCallback == progressCallback) {
++                        // this is not a wrapper progress callback, and caller hasn't supplied the
++                        // executor
++                        throw new NullPointerException("progressCallbackExecutor");
++                    }
++                    progressCallbackExecutor = Executors.newSingleThreadExecutor();
++                }
++
+                 CompletableFuture.runAsync(() -> {
+                     progressCallback.accept(OperationProgress.create(
+                             0 /* current */, futures.size(), null /* packageDexoptResult */));
+diff --git a/libartservice/service/java/com/android/server/art/DexoptHooks.java b/libartservice/service/java/com/android/server/art/DexoptHooks.java
+new file mode 100644
+index 00000000..96f4943b
+--- /dev/null
++++ b/libartservice/service/java/com/android/server/art/DexoptHooks.java
+@@ -0,0 +1,56 @@
++package com.android.server.art;
++
++import android.annotation.Nullable;
++import android.os.SystemClock;
++import android.util.Slog;
++
++import com.android.server.LocalManagerRegistry;
++import com.android.server.art.model.DexoptParams;
++import com.android.server.art.model.OperationProgress;
++import com.android.server.pm.PackageManagerLocal;
++
++import java.util.Objects;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.function.Consumer;
++
++class DexoptHooks {
++    static final String TAG = DexoptHooks.class.getSimpleName();
++
++    static AtomicBoolean shouldWrapBgDexoptProgressCallback = new AtomicBoolean(true);
++
++    @Nullable
++    static Consumer<OperationProgress> maybeWrapDexoptProgressCallback(
++            DexoptParams params, @Nullable Consumer<OperationProgress> orig) {
++
++        switch (params.getReason()) {
++            case ReasonMapping.REASON_BG_DEXOPT:
++                if (shouldWrapBgDexoptProgressCallback.getAndSet(false)) {
++                    break;
++                }
++                return orig;
++            default:
++                return orig;
++        }
++
++        final long start = SystemClock.elapsedRealtime();
++
++        var pm = Objects.requireNonNull(LocalManagerRegistry.getManager(PackageManagerLocal.class));
++
++        Consumer<OperationProgress> res = progress -> {
++            if (orig != null) {
++                orig.accept(progress);
++            }
++
++            String reason = params.getReason();
++
++            Slog.d(TAG, "onDexoptProgress: reason " + reason + ", " + progress);
++
++            switch (reason) {
++                case ReasonMapping.REASON_BG_DEXOPT ->
++                    pm.onBgDexoptProgressUpdate(start, progress.getPercentage(), progress.getCurrent(), progress.getTotal());
++            }
++        };
++
++        return res;
++    }
++}
+-- 
+2.43.0
+
