@@ -97,7 +97,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 9. **Dialog and caller checks:** delayed Allow buttons in the USB debugging, runtime permission and device admin dialogs (`f9fc573b18`, Permission `f51d118d6`, Settings `a417bd02356`), custom activity animations restricted for third-party apps (`a5e27aed8f`), camera extensions must be a system app (`966ef49ff8`), telephony ignores non-system service packages (`659dca558c`, `830a7630a5`, `0b6797b4f0`, `e9c6f7e5fc`), `persist.adb.tls_server.enable` not persistent (`9ccf5708b`). **Done (build 65) except `9ccf5708b`, held until the reboot-heavy work is done**, see [B9](#b9-dialog-and-caller-checks-2026-12-14-build-65) below.
 
 **C. Features with a settings screen.** A commit series each (framework, Settings, sepolicy), one per build.
-- Auto-reboot after a set time locked (`404b6c1cae`, `system/core` `64779a076`, Settings `b6d2fa09d48`, sepolicy `f508ea338`, `8cb8bfaea`).
+- Auto-reboot after a set time locked (`404b6c1cae`, `system/core` `64779a076`, Settings `b6d2fa09d48`, sepolicy `f508ea338`, `8cb8bfaea`). **Done (build 67)**, see [C1](#c1-auto-reboot-2026-12-19-build-67) below.
 - PIN scrambling for the lock screen and the SIM PIN (`957ee14fb2`, `ae1517bff4`, Settings `a45240409bf`, `579ff846998`, `9c006fa892b`).
 - Wi-Fi, Bluetooth and NFC auto-off (`1923dafdd9`, `58580772bb`, Nfc `13451ce30`, `072e904b9`); NFC off and secure NFC on by default (Nfc `44399951a`, `b5a7627ba`).
 - Lock screen camera toggle (`4ce4118bc1`, `a2738a7f8c`); Quick Settings tiles that need an unlock (`ec4e25a587`, `c918191d61`).
@@ -593,6 +593,39 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 - **On the phone:** `system_server` runs as `u:r:system_server:s0`, a child of the zygote; `kcheck.sh` clean (321 modules, 3 cameras, fingerprint, Bluetooth on, lockdown `[confidentiality]`); the camera opened; GmsCompat running; no new tombstones.
 - Build note: dex preopt makes this build much bigger: 16,719 actions, 14.6 h at `MEM=8g JOBS=1` (SystemUI recompiled). The first attempt was stopped in Soong analysis by the pressure watchdog: other workloads held 5 GiB of the 10 GiB zram pool. The cap was raised to 12G live, and `build/zram.sh` now defaults to 12G.
 
+### C1: auto-reboot (2026-12-19, build 67)
+
+**Status: done (build 67, `1797693698`).**
+
+- **Patches** (all checked absent by content first; every project replays cleanly from the manifest base):
+
+  | Patch | GrapheneOS commit | Change |
+  |---|---|---|
+  | `frameworks_base` 0122 | `36ab95ceb1e` | SettingsLib: a `CategoryKey` for the Exploit protection screen |
+  | `frameworks_base` 0123 | `404b6c1cae`, conflicts resolved | `AutoReboot` in `system_server`: when the keyguard shows, it arms init's timer through `sys.auto_reboot_ctl` with the timeout from the protected setting `settings_reboot_after_timeout`; unlocking stops it |
+  | `system_core` 0004, 0005 | `64779a076`, `0159291e21e` | init's timer: a `CLOCK_BOOTTIME_ALARM` timer (it fires during suspend too) that reboots when it expires, stopped on unlock; not handled inside a microdroid VM |
+  | `system_sepolicy` 0005, 0006 | `f508ea338`, `8cb8bfaea` | `system_server` may set `sys.auto_reboot_ctl`; init may use `wake_alarm` |
+  | `packages_apps_Settings` 0018-0020 | `c8bdd21a194`, `aef933ff5f2`, `b6d2fa09d48` | the Exploit protection screen, its item in Safety Center, and the Auto reboot setting (Off, 72 h ... 10 minutes; default 18 h) |
+
+- **What differs here from GrapheneOS:** in `KeyguardServiceDelegate` the `AutoReboot` call goes before the full-GC block that B7 ported (0109), as in GrapheneOS's current file. `ExtSettings` and `Settings.Global` needed their context adapted. Our `strings_ext` already had `exploit_protection_settings`, so 0018 adds only the category string. Our release has the new Safety Center UI on, so Settings' `SafetyCenterFragment` is the page that shows the item.
+- **The setting is protected:** root can't read or write `settings_reboot_after_timeout` with `settings` or `content` ("root is not allowed to access protected setting"); SettingsProvider allows root only with no calling package. The proof sets it through the Settings UI, as a user would.
+- **It only arms when a keyguard shows.** The owner has the lock screen disabled, so with the default 18 h it never fires for them; it does once they set a lock (a swipe keyguard is enough).
+- **Proof:** `lineage-build/port/c1check.sh code|ui|phone TAG`. Build 66 is the control (`c1check-b66-code.txt`; `c1check-b67-*.txt`). The phone test turns on a swipe keyguard, picks 10 minutes in Settings, and restores both afterwards:
+
+  | | Build 66 | Build 67 |
+  |---|---|---|
+  | init's timer strings (`started timer for`, `stopped timer`, `device was never unlocked`) | 0 / 0 / 0 | 1 / 1 / 1 |
+  | `sys.auto_reboot_ctl` in `plat_property_contexts`; `system_server` may set it; init `wake_alarm` | absent; 0; 0 | `auto_reboot_ctl_prop`; 8 lines; 2 |
+  | `AutoReboot` class; called from `KeyguardServiceDelegate`; `Settings.Global` key | absent; 0; 0 | present; 1; 1 |
+  | Settings: CategoryKey, `ExploitProtectionFragment`, `AutoRebootPrefController`, strings | 0 each | 1 each |
+  | Safety Center -> Exploit protection -> Auto reboot | absent | "18 hours"; list Off, 72 h ... 10 minutes |
+  | 10 min chosen; lock, unlock after 15 s, then 660 s unlocked | | no reboot (same `boot_id`) |
+  | 10 min chosen; lock and wait | | adb gone 612 s after locking; new `boot_id`, boot reason `reboot` |
+
+  `system_server` logs `AutoReboot: onKeyguardShowingStateChanged, showing: true`, then `timeoutSeconds: 64800` with the default, and `showing: false` on unlock. init's own log lines were not captured: the kernel log keeps only about 40 s here (the fuel gauge floods it), and the background `dmesg -w` capture didn't start. The reboot itself is the proof that init's side works.
+- **On the phone:** booted first time (slot `_b`, adb back after 52 s); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened; no new tombstones.
+- Build note: `MEM=8g JOBS=1` under `build-retry.sh` (framework and Settings changed), built as target-files and signed; full OTA 1.64 GiB.
+
 ## Banking
 
 - Play Integrity spoofing goes **into the framework**, so no root is needed:
@@ -625,7 +658,8 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
    - Boot-time codec abort in `system_server`: **fixed (build 53)**.
    - The VPN lockdown leaks: **done (build 54)**.
    - GrapheneOS's fixes of upstream bugs (the rest of list A): **done (build 55)**.
-   - List B, one item per build: bionic thread layout (build 57), bionic libc internals (build 58), no `brk`/`sbrk` (build 59), kernel mitigations set at boot (build 60), no `execmem` for the zygotes (build 61), package and install policy (build 62), users and lock screen (build 63), privacy defaults (build 64), dialog and caller checks (build 65, one commit held), ART JIT off and no `system_server_startup` domain (B5b, build 66): **done**. Next: list C, and B9's held `9ccf5708b`.
+   - List B, one item per build: bionic thread layout (build 57), bionic libc internals (build 58), no `brk`/`sbrk` (build 59), kernel mitigations set at boot (build 60), no `execmem` for the zygotes (build 61), package and install policy (build 62), users and lock screen (build 63), privacy defaults (build 64), dialog and caller checks (build 65, one commit held), ART JIT off and no `system_server_startup` domain (B5b, build 66): **done**. Next: B9's held `9ccf5708b`.
+   - List C, one feature per build: auto-reboot (C1, build 67): **done**. Next: PIN scrambling (C2), then the Wi-Fi, Bluetooth and NFC auto-off timers.
 4. **Integrity support** in the framework.
 5. **Calls and SMS end to end** once a SIM is available.
 6. **On-device coding agent with system access.** Details in the section below.
