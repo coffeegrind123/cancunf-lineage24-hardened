@@ -18,6 +18,10 @@
 # The order matters: the feed never points at a deleted file.
 #
 # Feed layout (branch "ota"):
+#   signed.json the feed.json list in a payload with device, issue and expiry
+#               dates, signed with /lin/keys/feed.pem (feed-sign.sh); read by
+#               builds whose Updater checks it (device patch 0025 and later).
+#               Re-sign without a release with build/feed-refresh.sh.
 #   feed.json   read by every build after 1794905814 (device patch 0018): the
 #               full OTA plus every incremental; the Updater (patch 0001) keeps
 #               the entries for the running build.
@@ -108,6 +112,8 @@ feed=$work/feed
 mkdir "$feed"
 assets=$(python3 -I "$here/feed.py" "$feed" "$REPO" "$tag" "$id" "$LEGACY_FEED" \
     "${sources[*]}" "${incr[*]}" <<<"$facts")
+"$here/feed-sign.sh" "$feed/signed.payload" "$feed/signed.json"
+rm "$feed/signed.payload"
 
 echo "release $tag:"
 cut -f2,3 <<<"$assets"

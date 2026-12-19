@@ -9,6 +9,10 @@ every OTA package in its release directory ({"kind": "ota"}). Writes
 <out dir>/<id>.json for every older build and for the build itself, plus the
 legacy feed and feed.json, and prints the package paths to upload, one per line.
 
+signed.payload is the same list as feed.json inside a payload with the device,
+an issue date and an expiry date; publish.sh signs it into signed.json
+(build/feed-sign.sh), the feed of builds whose Updater checks signatures.
+
 feed.json is the feed for every build after 1794905814 (device patch 0018):
 the full OTA plus every incremental, each with its source build. The Updater
 (its patch 0001) keeps only the entries for the running build, so builds that
@@ -21,11 +25,19 @@ updates, each with one file; the Updater reads only files[0].
 import json
 import os
 import sys
+import time
 
 # Payload ranges the Updater needs to stream an A/B update (Constants.java).
 STREAM_ENTRIES = ("payload_metadata.bin", "payload.bin", "payload_properties.txt")
 RELEASE_KEYS = "release-keys"
 FEED = "feed.json"
+SIGNED_PAYLOAD = "signed.payload"
+SIGNED_FORMAT = 1
+DEVICE = os.environ.get("FEED_DEVICE", "cancunf")
+# How long a signed feed stays valid. The Updater refuses an expired one, so a
+# replayed old feed can't hold a phone on an old build unnoticed; re-sign with
+# build/feed-refresh.sh well before this runs out when there is no release.
+VALID_DAYS = int(os.environ.get("FEED_VALID_DAYS", "45"))
 
 
 def fail(msg):
@@ -66,6 +78,19 @@ def entry(build, ota, url):
         "version": build["version"],
         "files": [file],
     }]
+
+
+def signed_payload(updates):
+    """The bytes feed-sign.sh signs. issued only ever grows: the Updater refuses
+    a feed issued before one it has already seen."""
+    issued = int(time.time())
+    return json.dumps({
+        "format": SIGNED_FORMAT,
+        "device": DEVICE,
+        "issued": issued,
+        "expires": issued + VALID_DAYS * 86400,
+        "updates": updates,
+    }, separators=(",", ":")).encode()
 
 
 def main():
@@ -114,6 +139,9 @@ def main():
         ota = incrementals.get(s, full)
         feeds[f"{s}.json"] = entry(build, ota, url(ota))
 
+    with open(os.path.join(out, SIGNED_PAYLOAD), "wb") as fh:
+        fh.write(signed_payload(feeds[FEED]))
+
     for name, body in feeds.items():
         with open(os.path.join(out, name), "w") as fh:
             json.dump(body, fh, indent=2)
@@ -125,4 +153,5 @@ def main():
         print(f"{ota['path']}\t{ota['name']}\t{ota['size']}\t{ota['sha256']}")
 
 
-main()
+if __name__ == "__main__":
+    main()
