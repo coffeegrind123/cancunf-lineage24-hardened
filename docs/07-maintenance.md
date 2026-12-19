@@ -155,5 +155,23 @@ Incremental install, measured on build `1794738550` over `1794730100` (2026-11-1
 
 **Hosting limits.** GitHub release files must be under 2 GiB. The full OTA is 1.68 GB; growth from GmsCompat, Pixel assets and preloads (phases 2, 7, 10) could cross it, so check every release. The fastboot images zip (2.37 GB) is only needed for a first install and isn't published.
 
-**Later: the GrapheneOS Updater**
-([GrapheneOS/platform_packages_apps_Updater](https://github.com/GrapheneOS/platform_packages_apps_Updater), MIT, branch `17`). It updates unattended through `update_engine`, streams the payload and prefers incrementals. Open before porting: whether it depends on GrapheneOS's own `update_engine` changes, whether `update_engine` follows GitHub's redirect and gets range requests for streaming, and its metadata format (`script/generate-metadata`). Until that is verified, the LineageOS Updater above stays.
+**GrapheneOS's Updater features, ported into the LineageOS Updater (build 68 on; not yet proven on the phone).** Compared on 2026-12-19 ([GrapheneOS/platform_packages_apps_Updater](https://github.com/GrapheneOS/platform_packages_apps_Updater), branch `17`): replacing the app would lose streaming (its updates are downloaded whole; streaming only runs under a test property), local import, history and pause/resume, and its SELinux domain collides with LineageOS's `updater_app`. So its behaviour is ported instead, as Updater patches 0002-0009:
+
+| Patch | What it does |
+|---|---|
+| 0002 | if an incremental fails, the full OTA of that build is offered again (GrapheneOS does the same) |
+| 0003 | **automatic updates**: the periodic check installs the newest update, streamed, under the user's conditions (network: any / not roaming / unmetered; battery not low; only while charging). GrapheneOS's defaults: on, any network, battery not low, charging not required. Interval option and default: 6 hours. The Updater is on the power-save allowlist (`sysconfig_org.lineageos.updater.xml`) so the job may start its install service |
+| 0004 | the "pending reboot" notification stays until the reboot; optional reboot when the device is idle (off by default) |
+| 0005 | the failure notification gives update_engine's error code and name; with automatic updates on, a retry 10 minutes later |
+| 0006 | TLS 1.3 only for every connection the app makes (checked: `raw.githubusercontent.com`, `github.com`, `release-assets.githubusercontent.com`, range requests through the redirect). update_engine's own fetch of a streamed payload isn't covered |
+| 0007 | a downloaded package must match the feed's SHA-256 (the stock app read it and never compared it) and its metadata: A/B, this device, the feed's build timestamp, an incremental only from the running build, no downgrade or wipe flag |
+| 0008 | free cached data for the whole package before a download (`FLAG_ALLOCATE_AGGRESSIVE`) |
+| 0009 | **signed feed**, see below |
+
+**Signed feed.** Neither upstream checks more than TLS, so whoever controls the server or the account can drop a build from the list or keep serving an old list. From build 68 (device patch 0025) the Updater reads `ota/signed.json`: `{"payload": base64, "signature": base64}`, an ECDSA P-256 signature (SHA256withECDSA) over the exact payload bytes. The payload is `{"format": 1, "device", "issued", "expires", "updates": [the feed.json list]}`. The Updater, which carries the public key (`updater_feed_public_key`), refuses a list that isn't signed with it, is for another device, was issued before the newest one it already accepted (no replay of an old list), or has expired (a server replaying the newest list is noticed once it runs out). It shows the reason in the app and in a notification.
+
+- The key is `/lin/keys/feed.pem` on the build disk, made by [`build/feed-key.sh`](../build/feed-key.sh); it never leaves the volume: [`build/feed-sign.sh`](../build/feed-sign.sh) signs there and checks the signature with the public key before writing the file. Losing the key means a new key in a new build; builds with the old one then refuse every feed.
+- [`build/publish.sh`](../build/publish.sh) writes `signed.json` with every release (`feed.py` makes the payload; validity `FEED_VALID_DAYS`, default 45).
+- **Re-sign at least every five weeks when there is no release:** [`build/feed-refresh.sh`](../build/feed-refresh.sh) re-signs the list on the `ota` branch with new dates and changes nothing else. A lapsed list stops updates on build 68 and later until it is re-signed.
+- Builds before 68 keep reading `feed.json`, which every publish still writes.
+
