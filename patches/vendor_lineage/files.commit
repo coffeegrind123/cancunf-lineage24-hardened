@@ -1,0 +1,6 @@
+bootanimation: use our logo
+
+Replace the LineageOS logo animation with our mark (assets/logo in
+cancunf-lineage24-hardened): the mark grows out from the centre ring,
+a brightness wave runs out along the bonds while booting, then the mark
+lights up and fades. Same parts and frame size as before.

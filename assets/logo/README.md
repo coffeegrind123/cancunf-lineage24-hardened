@@ -1,0 +1,42 @@
+# Logo
+
+<p>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="logo-dark.svg">
+    <img src="logo-light.svg" alt="logo" width="300">
+  </picture>
+</p>
+
+The mark joins the two projects this build comes from. LineageOS's motif (a centre ring with a dot, and two side rings joined by an arch) gets two more bonds on each side ring. Each side ring then reads as a carbon atom with three bonds, as in GrapheneOS's graphene lattice. On light backgrounds the LineageOS part is teal `#167c80` (LineageOS's accent) and the bonds are ink `#1a1a1a`. On dark backgrounds the whole mark is light grey `#e6e6e6`.
+
+Both source marks are their projects' trademarks; this mark only refers to them.
+
+## Files
+
+| File | What it is |
+|---|---|
+| `gen_logo.py` | the geometry, in one place; writes the SVGs below |
+| `logo-light.svg`, `logo-dark.svg` | the wide mark for light and dark backgrounds |
+| `logo-mono.svg` | one colour (ink) |
+| `logo.svg` | one file that follows the viewer's colour scheme |
+| `icon-light.svg`, `icon-dark.svg` | the mark centred in a square |
+| `render_os.py` | renders every OS asset below from the same geometry |
+| `Logo Candidates.html`, `logo-{a,b,c}*.svg`, `ref-*.svg` | the three first drafts (C was picked) and the two reference logos |
+
+## Where it replaces the LineageOS logo in the OS
+
+Every place in the source tree that showed the LineageOS logo was found by searching for the logo's path data and its resource names; each place gets a light and a dark version wherever the screen follows the system theme.
+
+| Place | Project | Files | Light / dark |
+|---|---|---|---|
+| Boot animation | `vendor/lineage` | `bootanimation/bootanimation.tar`: 60 intro frames, a 90-frame loop, a 120-frame outro, 1620x540, rescaled to the screen at build time | dark only: the boot screen is black before any theme applies, as LineageOS's is (`bootanimation-dark.zip` stays a link to the same file) |
+| Recovery header | `bootable/recovery` | `res-{m,h,xh,xxh,xxxh}dpi/images/logo_image.png`, `logo_image_switch.png`: the old logo erased and ours drawn at the same place, 15% wider for its wider shape | dark only: recovery's UI is always black |
+| Recovery install animation | `bootable/recovery` | `res-*/images/loop00000-00029.png` | dark only |
+| Setup wizard welcome animation | `packages/apps/SetupWizard` | `raw/lottie_welcome.json`, `raw-night/lottie_welcome.json` (same 512x260 canvas and breathing motion as LineageOS's) | both |
+| Setup wizard finish screen, LineageOS features page icon | `packages/apps/SetupWizard` | `drawable/logo.xml`, `drawable-night/logo.xml` | both |
+| About phone easter egg, octopus egg | `packages/apps/LineageParts` | `drawable/logo_lineage.xml`, `drawable-night/logo_lineage.xml` (2:1, as both callers set 2:1 bounds; PlatLogo whitens it) | both |
+| Unused platform logo | `packages/apps/LineageParts` | `drawable-nodpi/platlogo_lineage.xml` (nothing references it; replaced so no old logo is left in the build) | n/a |
+
+The bootloader's own splash screen (the `logo` partition) is Motorola's and isn't part of the ROM, so it is left alone.
+
+To regenerate: `python3 gen_logo.py`, then `python3 render_os.py OUT SRC`, where `SRC/recovery/res-<dpi>/images/` holds recovery's original `logo_image*.png` (the old logo is located and erased in them). The text assets (vector drawables, Lottie) are patches like every other change (`patches/packages_apps_LineageParts`, `patches/packages_apps_SetupWizard`). The binary ones (the boot animation and recovery's PNGs) are plain files under `patches/vendor_lineage/files/` and `patches/bootable_recovery/files/`, which `build/apply-patches.sh` copies over the tree and commits after the patches: a binary diff in a patch is base85 text, and the repository's text checks read it.

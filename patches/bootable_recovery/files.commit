@@ -1,0 +1,5 @@
+recovery: use our logo
+
+Replace the LineageOS logo in the recovery header (logo_image,
+logo_image_switch) and the install animation (loop00000-00029) at every
+density with our mark, drawn from the same geometry as the ROM logo.

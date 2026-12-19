@@ -6,6 +6,12 @@
 # from the local manifest, e.g. device_motorola_cancunf -> device/motorola/cancunf.
 # Each project gets a local "lineage" branch on top of the synced revision, so
 # `repo sync` can move the base and this script reapplies cleanly.
+#
+# Binary files don't go in patches: a binary diff is base85 text, which bloats
+# the patch and trips the repo's text checks. A project's binary files live
+# as plain files under patches/<project>/files/, laid out like the project;
+# after its patches they are copied over the tree and committed with the
+# message in patches/<project>/files.commit.
 set -euo pipefail
 
 SRC=${SRC:-/lin/src}
@@ -54,6 +60,10 @@ declare -A PATHS=(
     [packages_providers_ContactsProvider]=packages/providers/ContactsProvider
     # LLNDK ABI reference for bionic's explicit_bzero (docs/05 B2)
     [prebuilts_abi-dumps_vndk]=prebuilts/abi-dumps/vndk
+    # Our logo in place of the LineageOS logo (assets/logo/README.md); vendor_lineage carries the boot animation
+    [bootable_recovery]=bootable/recovery
+    [packages_apps_LineageParts]=packages/apps/LineageParts
+    [packages_apps_SetupWizard]=packages/apps/SetupWizard
 )
 
 # Binary edits to vendor blobs. They can't ship as patches because this repo
@@ -102,7 +112,14 @@ for proj in "${!PATHS[@]}"; do
     # Base = whatever repo checked out (the manifest revision).
     base=$(git rev-parse "m/lineage-24.0" 2>/dev/null || git rev-parse "HEAD@{upstream}" 2>/dev/null || git rev-parse HEAD)
     git checkout -q -B "$BRANCH" "$base"
-    git am -q --3way "$PATCHES/$proj"/*.patch
+    if compgen -G "$PATCHES/$proj/*.patch" >/dev/null; then
+        git am -q --3way "$PATCHES/$proj"/*.patch
+    fi
+    if [ -d "$PATCHES/$proj/files" ]; then
+        cp -a "$PATCHES/$proj/files/." .
+        git add -A
+        git commit -q -F "$PATCHES/$proj/files.commit"
+    fi
     if declare -F "blobfix_$proj" >/dev/null; then
         "blobfix_$proj"
     fi

@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo/logo-dark.svg">
+    <img src="assets/logo/logo-light.svg" alt="cancunf-lineage24-hardened logo" width="360">
+  </picture>
+</p>
+
 # cancunf-lineage24-hardened
 
 A LineageOS 24 (Android 17) build for the **moto g54 5G** (XT2343-2, `cancunf`, MediaTek Dimensity 7020 / MT6855), hardened with what GrapheneOS's work allows on this hardware. It also covers the full stock backup taken before any of it.
@@ -53,6 +60,7 @@ build/publish.sh                     GitHub release + Updater feed (incremental.
 build/ovis-publish.sh                signs a CI-built Ovis APK and publishes it for AppSetup
 debug/sdlog/                         debug overlay: boot logs to /metadata, copied to the SD card by recovery
 patches/<project>/                   our commits on top of the synced trees (build/apply-patches.sh)
+assets/logo/                         the logo, and the generator for every OS asset that showed the LineageOS logo
 ```
 
 Nothing device-unique is in this repository: no images, serials, IMEIs or unlock data. Your own dump is yours to keep private, because it contains your IMEI, calibration data and device keys.
