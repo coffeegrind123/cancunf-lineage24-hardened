@@ -1,0 +1,118 @@
+From 3afc8394d9affd0810ac248d7f649ce4f7407a6b Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Sat, 13 Jan 2024 21:19:00 +0200
+Subject: [PATCH 123/123] add auto-reboot feature
+
+Requires the corresponding changes to system/core and system/sepolicy.
+---
+ .../android/ext/settings/ExtSettings.java     |  5 +++
+ core/java/android/provider/Settings.java      |  4 ++
+ .../server/policy/keyguard/AutoReboot.java    | 39 +++++++++++++++++++
+ .../keyguard/KeyguardServiceDelegate.java     |  7 ++++
+ 4 files changed, 55 insertions(+)
+ create mode 100644 services/core/java/com/android/server/policy/keyguard/AutoReboot.java
+
+diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
+index 939d2c4e8b..fa3a415927 100644
+--- a/core/java/android/ext/settings/ExtSettings.java
++++ b/core/java/android/ext/settings/ExtSettings.java
+@@ -25,6 +25,11 @@ import java.util.function.ToIntFunction;
+  */
+ public class ExtSettings {
+ 
++    public static final IntSetting AUTO_REBOOT_TIMEOUT = new IntSetting(
++            Setting.Scope.GLOBAL, Settings.Global.AUTO_REBOOT_TIMEOUT,
++            // default value: 18 hours
++            (int) TimeUnit.HOURS.toMillis(18));
++
+     // AppCompatConfig specifies which hardening features are compatible/incompatible with a
+     // specific app.
+     // This setting controls whether incompatible hardening features would be disabled by default
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index 1b57cc0317..b6403b189f 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -14477,6 +14477,10 @@ public final class Settings {
+                 KnownSystemPackage.SETUP_WIZARD})
+         public static final String GEOCODER = "geocoder";
+ 
++        /** @hide */
++        @Protected(readWrite = KnownSystemPackage.SETTINGS)
++        public static final String AUTO_REBOOT_TIMEOUT = "settings_reboot_after_timeout";
++
+         // ExtSettings END
+ 
+         // NOTE: If you add new settings here, be sure to add them to
+diff --git a/services/core/java/com/android/server/policy/keyguard/AutoReboot.java b/services/core/java/com/android/server/policy/keyguard/AutoReboot.java
+new file mode 100644
+index 0000000000..603e458639
+--- /dev/null
++++ b/services/core/java/com/android/server/policy/keyguard/AutoReboot.java
+@@ -0,0 +1,39 @@
++package com.android.server.policy.keyguard;
++
++import android.content.Context;
++import android.ext.settings.ExtSettings;
++import android.os.SystemProperties;
++import android.util.Slog;
++
++/** @hide */
++class AutoReboot {
++    private static final String TAG = AutoReboot.class.getSimpleName();
++
++    // writes to this system property are special-cased in init
++    private static final String SYS_PROP = "sys.auto_reboot_ctl";
++
++    // This callback is invoked:
++    // - when keyguard becomes active (i.e. when device gets locked, including at boot-time)
++    // - when keyguard is dismissed by unlocking the device
++    // - when keyguard is dismissed by switching to a user that doesn't have a secure lockscreen,
++    // but not when switching to a user that does have a secure lockscreen
++    // - showing=false callback is invoked at boot-time when there's no lock screen, i.e. when the
++    // device boots straight into the home screen or initial setup wizard
++    //
++    // Note that "swipe-to-unlock" lockscreen is considered to be a keyguard.
++    static void onKeyguardShowingStateChanged(Context ctx, boolean showing, int userId) {
++        Slog.d(TAG, "onKeyguardShowingStateChanged, showing: " + showing + ", userId: " + userId);
++
++        if (!showing) {
++            SystemProperties.set(SYS_PROP, "on_device_unlocked");
++            return;
++        }
++
++        final int timeoutMillis = ExtSettings.AUTO_REBOOT_TIMEOUT.get(ctx);
++        final int timeoutSeconds = timeoutMillis / 1000;
++        if (timeoutSeconds > 0) {
++            SystemProperties.set(SYS_PROP, Integer.toString(timeoutSeconds));
++        }
++        Slog.d(TAG, "timeoutSeconds: " + timeoutSeconds);
++    }
++}
+diff --git a/services/core/java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java b/services/core/java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java
+index 94d9d7dc40..407377a255 100644
+--- a/services/core/java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java
++++ b/services/core/java/com/android/server/policy/keyguard/KeyguardServiceDelegate.java
+@@ -208,16 +208,23 @@ public class KeyguardServiceDelegate {
+     }
+ 
+     public KeyguardServiceDelegate(@NonNull Context context, @NonNull StateCallback callback) {
++        mContext = context;
+         mCallback = callback;
+         mLockPatternUtils = new LockPatternUtils(context);
+         mActivityManagerInternal = LocalServices.getService(ActivityManagerInternal.class);
+         initializeKeyguardState();
+     }
+ 
++    private final Context mContext;
++
+     public void onShowingStateChanged(boolean showing) {
+         mKeyguardReportedState.showing = showing;
+         mCallback.onShowingChanged();
+ 
++        final int userId = mKeyguardState.userId;
++
++        AutoReboot.onKeyguardShowingStateChanged(mContext, showing, userId);
++
+         if (showing) {
+             System.gc();
+             System.runFinalization();

@@ -1,0 +1,24 @@
+From 3dd4ec0c41c1434eac5da78aa576c0bba161aba9 Mon Sep 17 00:00:00 2001
+From: maade93791 <70593890+maade69@users.noreply.github.com>
+Date: Mon, 22 Jul 2024 00:34:40 +0300
+Subject: [PATCH 5/5] don't handle auto-reboot when running in microdroid VM
+
+---
+ init/property_service.cpp | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/init/property_service.cpp b/init/property_service.cpp
+index ea62ca6..3fcb5ad 100644
+--- a/init/property_service.cpp
++++ b/init/property_service.cpp
+@@ -1572,7 +1572,9 @@ static void PropertyServiceThread(int fd, bool listen_init) {
+         }
+     }
+ 
+-    auto_reboot_timer_init();
++    if (!IsMicrodroid()) {
++        auto_reboot_timer_init();
++    }
+ 
+     while (true) {
+         auto epoll_result = epoll.Wait(std::nullopt);

@@ -1,0 +1,100 @@
+From 5805397e6e85ca6c322f9cb49eb1aff945aafdbb Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Tue, 14 Feb 2023 11:23:29 +0200
+Subject: [PATCH 20/20] add auto-reboot setting
+
+Squashed with:
+20d4d3e46ba4a626d6044df499b91c1fc5e5bd96
+514f0ddf2adbb7b69b0750806020476cef8ed17e
+
+Co-authored-by: Daniel Micay <daniel.micay@grapheneos.org>
+---
+ res/values/strings_ext.xml                    |  3 ++
+ res/xml/exploit_protection_settings.xml       |  5 ++
+ .../security/AutoRebootPrefController.java    | 49 +++++++++++++++++++
+ 3 files changed, 57 insertions(+)
+ create mode 100644 src/com/android/settings/security/AutoRebootPrefController.java
+
+diff --git a/res/values/strings_ext.xml b/res/values/strings_ext.xml
+index dbebfb6a9c..26c9accaa8 100644
+--- a/res/values/strings_ext.xml
++++ b/res/values/strings_ext.xml
+@@ -59,4 +59,7 @@ This method can be particularly useful when GNSS is unavailable or unreliable, s
+ 
+     <string name="exploit_protection_title">Exploit protection</string>
+     <string name="exploit_protection_summary">Device and app security improvements</string>
++
++    <string name="auto_reboot_title">Auto reboot</string>
++    <string name="auto_reboot_footer">Automatically reboot the device if it hasn\'t been unlocked within the selected duration of time.</string>
+ </resources>
+diff --git a/res/xml/exploit_protection_settings.xml b/res/xml/exploit_protection_settings.xml
+index 54da29f139..faaf3b5918 100644
+--- a/res/xml/exploit_protection_settings.xml
++++ b/res/xml/exploit_protection_settings.xml
+@@ -5,6 +5,11 @@
+     android:key="exploit_protection_settings"
+     android:title="@string/exploit_protection_settings">
+ 
++    <Preference
++        android:key="auto_reboot"
++        android:title="@string/auto_reboot_title"
++        settings:controller="com.android.settings.security.AutoRebootPrefController" />
++
+     <PreferenceCategory
+         android:key="app_exploit_protection_settings"
+         android:title="@string/app_exploit_protection_category">
+diff --git a/src/com/android/settings/security/AutoRebootPrefController.java b/src/com/android/settings/security/AutoRebootPrefController.java
+new file mode 100644
+index 0000000000..9c00e954e9
+--- /dev/null
++++ b/src/com/android/settings/security/AutoRebootPrefController.java
+@@ -0,0 +1,49 @@
++package com.android.settings.security;
++
++import android.content.Context;
++import android.ext.settings.ExtSettings;
++
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++import com.android.settings.ext.IntSettingPrefController;
++import com.android.settings.ext.RadioButtonPickerFragment2;
++
++import static java.util.concurrent.TimeUnit.DAYS;
++import static java.util.concurrent.TimeUnit.HOURS;
++import static java.util.concurrent.TimeUnit.MINUTES;
++
++public class AutoRebootPrefController extends IntSettingPrefController {
++
++    public AutoRebootPrefController(Context ctx, String key) {
++        super(ctx, key, ExtSettings.AUTO_REBOOT_TIMEOUT);
++    }
++
++    @Override
++    public void addPrefsBeforeList(RadioButtonPickerFragment2 fragment, PreferenceScreen screen) {
++        addFooterPreference(screen, R.string.auto_reboot_footer,
++                "https://grapheneos.org/features#auto-reboot");
++    }
++
++    @Override
++    protected void getEntries(Entries entries) {
++        entries.add(R.string.switch_off_text, 0);
++        entries.add(3, DAYS);
++        entries.add(2, DAYS);
++        entries.add(36, HOURS);
++        entries.add(1, DAYS);
++        entries.add(18, HOURS);
++        entries.add(12, HOURS);
++        entries.add(8, HOURS);
++        entries.add(4, HOURS);
++        entries.add(2, HOURS);
++        entries.add(1, HOURS);
++        entries.add(30, MINUTES);
++        entries.add(10, MINUTES);
++    }
++
++    @Override
++    protected boolean isCredentialConfirmationRequired() {
++        return true;
++    }
++}

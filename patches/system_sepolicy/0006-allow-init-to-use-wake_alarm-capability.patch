@@ -1,0 +1,23 @@
+From 47126981bac9261308b5bf88d7b0a2e76bf1b60e Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Sat, 13 Jan 2024 20:48:55 +0200
+Subject: [PATCH 6/6] allow init to use wake_alarm capability
+
+---
+ private/init.te | 3 +++
+ 1 file changed, 3 insertions(+)
+
+diff --git a/private/init.te b/private/init.te
+index f1baa5b4b..89ae47c79 100644
+--- a/private/init.te
++++ b/private/init.te
+@@ -59,6 +59,9 @@ set_prop(init, powerctl_prop)
+ 
+ set_prop(init, userspace_reboot_exported_prop)
+ 
++# CLOCK_BOOTTIME_ALARM is used by the auto-reboot feature
++allow init self:global_capability2_class_set wake_alarm;
++
+ # Allow the media variant properties to be set in init.
+ set_prop(init, media_variant_prop)
+ 
