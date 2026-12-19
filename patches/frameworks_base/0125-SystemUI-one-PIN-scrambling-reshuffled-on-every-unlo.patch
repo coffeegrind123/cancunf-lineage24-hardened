@@ -1,0 +1,264 @@
+From 47f6b8f028524a6f645f881eb50deac395cea220 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sat, 19 Dec 2026 11:02:08 +0000
+Subject: [PATCH 125/125] SystemUI: one PIN scrambling, reshuffled on every
+ unlock
+
+LineageOS and GrapheneOS each scramble the keyguard PIN pad; keep
+GrapheneOS's (SecureRandom, a setting only SystemUI can read, the SIM
+PIN and PUK pads too) and drop LineageOS's (java.util.Random, a
+setting every app can read).
+
+GrapheneOS shuffles once, when the controller is created, and SystemUI
+keeps that controller while the bouncer hides and shows, so the layout
+stayed the same across unlocks. Shuffle on every appearance instead, as
+LineageOS did.
+
+The biometric prompt's PIN pad shuffled with Kotlin's default Random;
+use SecureRandom there as well.
+
+A LineageOS "on" left in LineageSettings still counts until Settings
+moves it over, so the update doesn't turn scrambling off.
+
+Change-Id: If2b12ff65ef658f273b69a23a79a29dafa509a46
+---
+ .../com/android/keyguard/KeyguardPINView.java | 47 -------------------
+ .../KeyguardPinBasedInputViewController.java  | 28 +++++++----
+ .../keyguard/KeyguardPinViewController.java   | 14 ------
+ .../com/android/keyguard/PinScrambling.java   | 36 ++++++++++++++
+ .../biometrics/ui/view/CredentialScreen.kt    | 14 ++++--
+ 5 files changed, 65 insertions(+), 74 deletions(-)
+ create mode 100644 packages/SystemUI/src/com/android/keyguard/PinScrambling.java
+
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardPINView.java b/packages/SystemUI/src/com/android/keyguard/KeyguardPINView.java
+index 4bfb3b30fe..294e7d7bcd 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardPINView.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardPINView.java
+@@ -45,11 +45,6 @@ import com.android.settingslib.animation.DisappearAnimationUtils;
+ import com.android.systemui.res.R;
+ import com.android.systemui.statusbar.policy.DevicePostureController.DevicePostureInt;
+ 
+-import java.util.ArrayList;
+-import java.util.Arrays;
+-import java.util.Collections;
+-import java.util.List;
+-
+ /**
+  * Displays a PIN pad for unlocking.
+  */
+@@ -71,10 +66,6 @@ public class KeyguardPINView extends KeyguardPinBasedInputView {
+     private boolean mIsSmallLockScreenLandscapeEnabled = false;
+     @DevicePostureInt private int mLastDevicePosture = DEVICE_POSTURE_UNKNOWN;
+     public static final long ANIMATION_DURATION = 650;
+-    private boolean mScramblePin;
+-
+-    private List<Integer> mNumbers = Arrays.asList(1, 2, 3, 4, 5, 6, 7, 8, 9, 0);
+-    private final List<Integer> mDefaultNumbers = List.of(mNumbers.toArray(new Integer[0]));
+ 
+     public KeyguardPINView(Context context) {
+         this(context, null);
+@@ -279,36 +270,6 @@ public class KeyguardPINView extends KeyguardPinBasedInputView {
+                 }};
+     }
+ 
+-    protected void updatePinScrambling(boolean scramblePin) {
+-        if (scramblePin || scramblePin != mScramblePin) {
+-            mScramblePin = scramblePin;
+-            if (scramblePin) {
+-                Collections.shuffle(mNumbers);
+-            } else {
+-                mNumbers = new ArrayList<>(mDefaultNumbers);
+-            }
+-            // get all children who are NumPadKeys
+-            List<NumPadKey> views = new ArrayList<>();
+-
+-            // mView contains all Views that make up the PIN pad; row0 = the entry test field, then
+-            // rows 1-4 contain the buttons. Iterate over all views that make up the buttons in the
+-            // pad
+-            for (int row = 1; row < 5; row++) {
+-                for (int column = 0; column < 3; column++) {
+-                    View key = mViews[row][column];
+-                    if (key instanceof NumPadKey) {
+-                        views.add((NumPadKey) key);
+-                    }
+-                }
+-            }
+-            // reset the digits in the views
+-            for (int i = 0; i < mNumbers.size(); i++) {
+-                NumPadKey view = views.get(i);
+-                view.setDigit(mNumbers.get(i));
+-            }
+-        }
+-    }
+-
+     @Override
+     public int getWrongPasswordStringId(boolean isDuplicate) {
+         return isDuplicate
+@@ -350,14 +311,6 @@ public class KeyguardPINView extends KeyguardPinBasedInputView {
+         return true;
+     }
+ 
+-    @Override
+-    protected int getNumberIndex(int number) {
+-        if (mScramblePin) {
+-            return (mNumbers.indexOf(number) + 1) % mNumbers.size();
+-        }
+-        return super.getNumberIndex(number);
+-    }
+-
+     @Override
+     public boolean hasOverlappingRendering() {
+         return false;
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardPinBasedInputViewController.java b/packages/SystemUI/src/com/android/keyguard/KeyguardPinBasedInputViewController.java
+index 1e435ee85f..d874a12621 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardPinBasedInputViewController.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardPinBasedInputViewController.java
+@@ -23,8 +23,6 @@ import static com.android.systemui.Flags.pinInputFieldStyledFocusState;
+ import static com.android.systemui.util.kotlin.JavaAdapterKt.collectFlow;
+ 
+ import android.content.Context;
+-import android.ext.settings.BoolSetting;
+-import android.ext.settings.ExtSettings;
+ import android.graphics.drawable.Drawable;
+ import android.graphics.drawable.GradientDrawable;
+ import android.graphics.drawable.StateListDrawable;
+@@ -108,15 +106,25 @@ public abstract class KeyguardPinBasedInputViewController<T extends KeyguardPinB
+         mInputManager = inputManager;
+         mShowAnimations = null;
+ 
+-        Context ctx = view.getContext().getApplicationContext();
++        setupPinScrambling();
++    }
++
++    // The controller is created once and kept while the bouncer is hidden and shown again, so a
++    // layout chosen here alone would stay the same across unlocks. Shuffle again on every
++    // appearance, as LineageOS's scrambling did, and read the setting each time so a change in
++    // Settings applies at the next unlock.
++    private void setupPinScrambling() {
++        Context ctx = mView.getContext().getApplicationContext();
+         int userId = mSelectedUserInteractor.getSelectedUserId();
+-        BoolSetting setting;
+-        if (this instanceof KeyguardPinViewController) {
+-            setting = ExtSettings.SCRAMBLE_LOCKSCREEN_PIN_LAYOUT_PRIMARY;
+-        } else {
+-            setting = ExtSettings.SCRAMBLE_SIM_PIN_LAYOUT;
+-        }
+-        view.setupPinScrambling(setting.get(ctx, userId));
++        PinScrambling.Pad pad = this instanceof KeyguardPinViewController
++                ? PinScrambling.Pad.LOCKSCREEN : PinScrambling.Pad.SIM;
++        mView.setupPinScrambling(PinScrambling.isEnabled(ctx, userId, pad));
++    }
++
++    @Override
++    public void startAppearAnimation() {
++        setupPinScrambling();
++        super.startAppearAnimation();
+     }
+ 
+     private void updateAnimations(Boolean showAnimations) {
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardPinViewController.java b/packages/SystemUI/src/com/android/keyguard/KeyguardPinViewController.java
+index 22d119a2cb..cd12d305ab 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardPinViewController.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardPinViewController.java
+@@ -36,7 +36,6 @@ import com.android.systemui.statusbar.policy.DevicePostureController;
+ import com.android.systemui.user.domain.interactor.SelectedUserInteractor;
+ import com.android.systemui.util.wrapper.LockPatternCheckerWrapper;
+ 
+-import lineageos.providers.LineageSettings;
+ 
+ import java.time.Duration;
+ import java.util.Optional;
+@@ -108,10 +107,6 @@ public class KeyguardPinViewController
+         mPostureController.addCallback(mPostureCallback);
+         mPasswordEntry.setUsePinShapes(true);
+         updateAutoConfirmationState();
+-        mView.updatePinScrambling(
+-                LineageSettings.System.getIntForUser(getContext().getContentResolver(),
+-                        LineageSettings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT, 0,
+-                        mSelectedUserInteractor.getSelectedUserId()) == 1);
+     }
+ 
+     protected void onUserInput() {
+@@ -132,15 +127,6 @@ public class KeyguardPinViewController
+         mPostureController.removeCallback(mPostureCallback);
+     }
+ 
+-    @Override
+-    public void startAppearAnimation() {
+-        super.startAppearAnimation();
+-        mView.updatePinScrambling(
+-                LineageSettings.System.getIntForUser(getContext().getContentResolver(),
+-                        LineageSettings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT, 0,
+-                        mSelectedUserInteractor.getSelectedUserId()) == 1);
+-    }
+-
+     @Override
+     public boolean startDisappearAnimation(Runnable finishRunnable) {
+         return mView.startDisappearAnimation(
+diff --git a/packages/SystemUI/src/com/android/keyguard/PinScrambling.java b/packages/SystemUI/src/com/android/keyguard/PinScrambling.java
+new file mode 100644
+index 0000000000..a32ac9a17e
+--- /dev/null
++++ b/packages/SystemUI/src/com/android/keyguard/PinScrambling.java
+@@ -0,0 +1,36 @@
++package com.android.keyguard;
++
++import android.content.Context;
++import android.ext.settings.ExtSettings;
++import android.provider.Settings;
++
++import lineageos.providers.LineageSettings;
++
++/**
++ * Whether a PIN pad is scrambled. The setting is GrapheneOS's (Settings.Secure, readable only by
++ * SystemUI); LineageOS kept its own in LineageSettings.System, which every app can read. Until
++ * Settings has written the new one (it moves the old value over and clears it), an old LineageOS
++ * "on" still counts, so updating doesn't silently turn scrambling off.
++ */
++public final class PinScrambling {
++    private PinScrambling() {}
++
++    public enum Pad { LOCKSCREEN, SIM }
++
++    public static boolean isEnabled(Context ctx, int userId, Pad pad) {
++        // The SIM setting inherits the lock screen one while unset. ExtSettings does that through
++        // a default supplier, but BoolSetting caches a supplier's answer for the life of the
++        // process, so SystemUI would keep the lock screen value it saw first. Resolve it here.
++        if (pad == Pad.SIM && Settings.Secure.getStringForUser(ctx.getContentResolver(),
++                Settings.Secure.SCRAMBLE_SIM_PIN_LAYOUT, userId) != null) {
++            return ExtSettings.SCRAMBLE_SIM_PIN_LAYOUT.get(ctx, userId);
++        }
++        return ExtSettings.SCRAMBLE_LOCKSCREEN_PIN_LAYOUT_PRIMARY.get(ctx, userId)
++                || isLegacyEnabled(ctx, userId);
++    }
++
++    static boolean isLegacyEnabled(Context ctx, int userId) {
++        return LineageSettings.System.getIntForUser(ctx.getContentResolver(),
++                LineageSettings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT, 0, userId) == 1;
++    }
++}
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialScreen.kt b/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialScreen.kt
+index 66caffa599..df6a217189 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialScreen.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialScreen.kt
+@@ -178,9 +178,17 @@ fun CredentialScreen(
+                             val userId = header.user.deviceCredentialOwnerId
+                             val digitMap = androidx.compose.runtime.remember(userId) {
+                                 val arr = IntArray(10) { i -> i }
+-                                val setting = android.ext.settings.ExtSettings.SCRAMBLE_LOCKSCREEN_PIN_LAYOUT_PRIMARY
+-                                if (setting.get(context, userId)) {
+-                                    arr.shuffle()
++                                if (com.android.keyguard.PinScrambling.isEnabled(context, userId,
++                                        com.android.keyguard.PinScrambling.Pad.LOCKSCREEN)) {
++                                    // Fisher-Yates with SecureRandom: the layout must not be
++                                    // predictable from the PRNG state
++                                    val rng = java.security.SecureRandom()
++                                    for (i in arr.size - 1 downTo 1) {
++                                        val j = rng.nextInt(i + 1)
++                                        val t = arr[i]
++                                        arr[i] = arr[j]
++                                        arr[j] = t
++                                    }
+                                 }
+                                 arr
+                             }

@@ -1,0 +1,29 @@
+From a0d5e9035ff30182de97a0430ae35a05c7c063f5 Mon Sep 17 00:00:00 2001
+From: inthewaves <inthewaves@pm.me>
+Date: Tue, 22 Sep 2026 13:14:26 -0700
+Subject: [PATCH 23/23] add SIM PIN scrambling toggle to Protect SIM card
+ screen
+
+Commit 362713db86e hides the legacy SIM lock screen when android.security.auto_sim_pin_management is
+enabled, leaving its PIN scrambling toggle inaccessible. Restore the toggle on the Protect SIM card
+screen, outside the slot categories because the setting applies to all SIMs.
+---
+ res/xml/automatic_sim_lock_protection_settings.xml | 5 +++++
+ 1 file changed, 5 insertions(+)
+
+diff --git a/res/xml/automatic_sim_lock_protection_settings.xml b/res/xml/automatic_sim_lock_protection_settings.xml
+index 1ba6372445..56f846ae11 100644
+--- a/res/xml/automatic_sim_lock_protection_settings.xml
++++ b/res/xml/automatic_sim_lock_protection_settings.xml
+@@ -18,6 +18,11 @@
+     xmlns:settings="http://schemas.android.com/apk/res-auto"
+     android:title="@string/automatic_sim_lock_protection">
+ 
++    <SwitchPreferenceCompat
++        android:key="sim_scramble_pin_layout"
++        android:title="@string/scramble_pin_title"
++        settings:boolSettingField="android.ext.settings.ExtSettings SCRAMBLE_SIM_PIN_LAYOUT" />
++
+     <PreferenceCategory
+         android:title="@string/first_sim_card_slot_title"
+         android:key="category_first_sim_card_slot">

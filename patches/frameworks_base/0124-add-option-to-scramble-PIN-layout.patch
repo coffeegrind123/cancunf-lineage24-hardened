@@ -1,0 +1,237 @@
+From ac7b5b41e20ce8898bf3b32427444be159fd8633 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Fri, 24 Feb 2023 19:29:03 +0200
+Subject: [PATCH 124/125] add option to scramble PIN layout
+
+Applies to device PIN, SIM PIN and SIM PUK input screens.
+---
+ .../android/ext/settings/ExtSettings.java     |  8 +++++
+ core/java/android/provider/Settings.java      |  9 +++++
+ .../keyguard/KeyguardPinBasedInputView.java   | 34 ++++++++++++++++---
+ .../KeyguardPinBasedInputViewController.java  | 13 +++++++
+ .../biometrics/ui/view/CredentialPinPad.kt    |  9 +++--
+ .../biometrics/ui/view/CredentialPinView.kt   |  2 ++
+ .../biometrics/ui/view/CredentialScreen.kt    | 12 +++++++
+ 7 files changed, 79 insertions(+), 8 deletions(-)
+
+diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
+index fa3a415927..ec483b3515 100644
+--- a/core/java/android/ext/settings/ExtSettings.java
++++ b/core/java/android/ext/settings/ExtSettings.java
+@@ -30,6 +30,14 @@ public class ExtSettings {
+             // default value: 18 hours
+             (int) TimeUnit.HOURS.toMillis(18));
+ 
++    public static final BoolSetting SCRAMBLE_LOCKSCREEN_PIN_LAYOUT_PRIMARY = new BoolSetting(
++            Setting.Scope.PER_USER, Settings.Secure.SCRAMBLE_PIN_LAYOUT_PRIMARY, false);
++
++    public static final BoolSetting SCRAMBLE_SIM_PIN_LAYOUT = new BoolSetting(
++            Setting.Scope.PER_USER, Settings.Secure.SCRAMBLE_SIM_PIN_LAYOUT,
++            // inherit lockscreen PIN setting by default
++            SCRAMBLE_LOCKSCREEN_PIN_LAYOUT_PRIMARY::get);
++
+     // AppCompatConfig specifies which hardening features are compatible/incompatible with a
+     // specific app.
+     // This setting controls whether incompatible hardening features would be disabled by default
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index b6403b189f..24315db56f 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -7512,6 +7512,15 @@ public final class Settings {
+ 
+ 
+ 
++        /** @hide */
++        @Protected(read = KnownSystemPackage.SYSTEM_UI, readWrite = KnownSystemPackage.SETTINGS)
++        public static final String SCRAMBLE_PIN_LAYOUT_PRIMARY =
++                "lockscreen_scramble_pin_layout";
++
++        /** @hide */
++        @Protected(read = KnownSystemPackage.SYSTEM_UI, readWrite = KnownSystemPackage.SETTINGS)
++        public static final String SCRAMBLE_SIM_PIN_LAYOUT = "scramble_sim_pin_layout";
++
+         // ExtSettings END
+ 
+         // NOTE: If you add new settings here, be sure to add them to
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardPinBasedInputView.java b/packages/SystemUI/src/com/android/keyguard/KeyguardPinBasedInputView.java
+index 2bd16eaa98..9003437c0b 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardPinBasedInputView.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardPinBasedInputView.java
+@@ -34,6 +34,7 @@ import android.animation.Animator;
+ import android.animation.AnimatorSet;
+ import android.animation.ValueAnimator;
+ import android.content.Context;
++import android.ext.settings.ExtSettings;
+ import android.graphics.Rect;
+ import android.util.AttributeSet;
+ import android.view.KeyEvent;
+@@ -49,7 +50,9 @@ import com.android.internal.widget.LockscreenCredential;
+ import com.android.systemui.Flags;
+ import com.android.systemui.res.R;
+ 
++import java.security.SecureRandom;
+ import java.util.ArrayList;
++import java.util.Collections;
+ import java.util.List;
+ 
+ /**
+@@ -177,13 +180,9 @@ public abstract class KeyguardPinBasedInputView extends KeyguardAbsKeyInputView
+         }
+     }
+ 
+-    protected int getNumberIndex(int number) {
+-        return number;
+-    }
+-
+     private void performNumberClick(int number) {
+         if (number >= 0 && number <= 9) {
+-            mButtons[getNumberIndex(number)].performClick();
++            mButtons[digitToViewIndexMap[number]].performClick();
+         }
+     }
+ 
+@@ -316,4 +315,29 @@ public abstract class KeyguardPinBasedInputView extends KeyguardAbsKeyInputView
+         animatorSet.playTogether(animators);
+         animatorSet.start();
+     }
++
++    private final SecureRandom secureRandom = new SecureRandom();
++
++    private final int[] digitToViewIndexMap = new int[mButtons.length];
++
++    void setupPinScrambling(boolean enabled) {
++        NumPadKey[] buttons = mButtons;
++        int numButtons = buttons.length;
++
++        var digits = new ArrayList<Integer>(numButtons);
++
++        for (int i = 0; i < numButtons; ++i) {
++            digits.add(i);
++        }
++
++        if (enabled) {
++            Collections.shuffle(digits, secureRandom);
++        }
++
++        for (int i = 0; i < numButtons; ++i) {
++            int digit = digits.get(i);
++            buttons[i].setDigit(digit);
++            digitToViewIndexMap[digit] = i;
++        }
++    }
+ }
+diff --git a/packages/SystemUI/src/com/android/keyguard/KeyguardPinBasedInputViewController.java b/packages/SystemUI/src/com/android/keyguard/KeyguardPinBasedInputViewController.java
+index da1eb30029..1e435ee85f 100644
+--- a/packages/SystemUI/src/com/android/keyguard/KeyguardPinBasedInputViewController.java
++++ b/packages/SystemUI/src/com/android/keyguard/KeyguardPinBasedInputViewController.java
+@@ -22,6 +22,9 @@ import static com.android.internal.widget.flags.Flags.hideLastCharWithPhysicalIn
+ import static com.android.systemui.Flags.pinInputFieldStyledFocusState;
+ import static com.android.systemui.util.kotlin.JavaAdapterKt.collectFlow;
+ 
++import android.content.Context;
++import android.ext.settings.BoolSetting;
++import android.ext.settings.ExtSettings;
+ import android.graphics.drawable.Drawable;
+ import android.graphics.drawable.GradientDrawable;
+ import android.graphics.drawable.StateListDrawable;
+@@ -104,6 +107,16 @@ public abstract class KeyguardPinBasedInputViewController<T extends KeyguardPinB
+         mPasswordEntry = mView.findViewById(mView.getPasswordTextViewId());
+         mInputManager = inputManager;
+         mShowAnimations = null;
++
++        Context ctx = view.getContext().getApplicationContext();
++        int userId = mSelectedUserInteractor.getSelectedUserId();
++        BoolSetting setting;
++        if (this instanceof KeyguardPinViewController) {
++            setting = ExtSettings.SCRAMBLE_LOCKSCREEN_PIN_LAYOUT_PRIMARY;
++        } else {
++            setting = ExtSettings.SCRAMBLE_SIM_PIN_LAYOUT;
++        }
++        view.setupPinScrambling(setting.get(ctx, userId));
+     }
+ 
+     private void updateAnimations(Boolean showAnimations) {
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialPinPad.kt b/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialPinPad.kt
+index c36d5ad617..35af603186 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialPinPad.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialPinPad.kt
+@@ -51,6 +51,7 @@ fun CredentialPinPad(
+     onEnterClick: () -> Unit,
+     isInputEnabled: Boolean,
+     deleteButtonAppearance: ActionButtonAppearance,
++    digitMap: IntArray,
+     verticalSpacing: Dp = 8.dp,
+     horizontalSpacing: Dp = 14.dp,
+ ) {
+@@ -65,7 +66,7 @@ fun CredentialPinPad(
+                     for (i in 0 until 3) {
+                         Row(horizontalArrangement = Arrangement.spacedBy(horizontalSpacing)) {
+                             for (j in 1..3) {
+-                                val digit = (i * 3) + j
++                                val digit = digitMap[(i * 3) + j]
+                                 DigitButton(
+                                     digit = digit,
+                                     isInputEnabled = isInputEnabled,
+@@ -100,10 +101,12 @@ fun CredentialPinPad(
+                             backgroundColor = MaterialTheme.colorScheme.primaryContainer,
+                         )
+ 
++                        val zeroDigit = digitMap[0]
++
+                         DigitButton(
+-                            digit = 0,
++                            digit = zeroDigit,
+                             isInputEnabled = isInputEnabled,
+-                            onClicked = { onDigitClick("0") },
++                            onClicked = { onDigitClick(zeroDigit.toString()) },
+                             onPointerDown = {},
+                             scaling = { 1f },
+                             isAnimationEnabled = true,
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialPinView.kt b/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialPinView.kt
+index 1d51f23763..999371f827 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialPinView.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialPinView.kt
+@@ -54,6 +54,7 @@ fun CredentialPinView(
+     onSuccess: (ByteArray) -> Unit,
+     onPinPress: () -> Unit,
+     isVisible: Boolean,
++    digitMap: IntArray,
+     error: String = "",
+ ) {
+     var pinText by remember { mutableStateOf("") }
+@@ -163,6 +164,7 @@ fun CredentialPinView(
+             },
+             isInputEnabled = isVisible,
+             deleteButtonAppearance = ActionButtonAppearance.Shown,
++            digitMap = digitMap,
+         )
+     }
+ }
+diff --git a/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialScreen.kt b/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialScreen.kt
+index 25558165eb..66caffa599 100644
+--- a/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialScreen.kt
++++ b/packages/SystemUI/src/com/android/systemui/biometrics/ui/view/CredentialScreen.kt
+@@ -173,11 +173,23 @@ fun CredentialScreen(
+                 @Composable {
+                     when (credentialKind) {
+                         PromptKind.Pin -> {
++                            val context = androidx.compose.ui.platform.LocalContext.current
++
++                            val userId = header.user.deviceCredentialOwnerId
++                            val digitMap = androidx.compose.runtime.remember(userId) {
++                                val arr = IntArray(10) { i -> i }
++                                val setting = android.ext.settings.ExtSettings.SCRAMBLE_LOCKSCREEN_PIN_LAYOUT_PRIMARY
++                                if (setting.get(context, userId)) {
++                                    arr.shuffle()
++                                }
++                                arr
++                            }
+                             CredentialPinView(
+                                 onVerify = verifyPinPassAction,
+                                 onSuccess = { credential -> handleSuccess(credential) },
+                                 onPinPress = viewModel::performPinPressFeedback,
+                                 isVisible = currentView == BiometricPromptView.CREDENTIAL,
++                                digitMap = digitMap,
+                                 error = errorMessage,
+                             )
+                         }

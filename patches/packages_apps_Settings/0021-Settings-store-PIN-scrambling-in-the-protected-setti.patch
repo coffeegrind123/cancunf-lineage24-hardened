@@ -1,0 +1,85 @@
+From 7a1917a3b178d38a56e74445c0d3ea4a57506d39 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sat, 19 Dec 2026 11:02:58 +0000
+Subject: [PATCH 21/23] Settings: store PIN scrambling in the protected setting
+
+The lock screen toggle LineageOS added (Screen lock settings) now reads
+and writes GrapheneOS's SCRAMBLE_LOCKSCREEN_PIN_LAYOUT_PRIMARY, which
+only SystemUI and Settings can read, in place of LineageSettings.System,
+which every app can read. GrapheneOS's own toggle for it builds on
+its second-factor PIN feature, which this tree does not have.
+
+An old LineageOS "on" is moved over the first time the screen shows and
+the old value is cleared. Also adds the title string the SIM PIN
+scrambling toggles use.
+
+Change-Id: Ie6a67e31cd5719de46c46398a0451f75451432c3
+---
+ res/values/strings_ext.xml                    |  2 ++
+ .../PinScramblePreferenceController.java      | 27 ++++++++++++-------
+ 2 files changed, 20 insertions(+), 9 deletions(-)
+
+diff --git a/res/values/strings_ext.xml b/res/values/strings_ext.xml
+index 26c9accaa8..c5f5225676 100644
+--- a/res/values/strings_ext.xml
++++ b/res/values/strings_ext.xml
+@@ -62,4 +62,6 @@ This method can be particularly useful when GNSS is unavailable or unreliable, s
+ 
+     <string name="auto_reboot_title">Auto reboot</string>
+     <string name="auto_reboot_footer">Automatically reboot the device if it hasn\'t been unlocked within the selected duration of time.</string>
++
++    <string name="scramble_pin_title">Scramble PIN input layout</string>
+ </resources>
+diff --git a/src/com/android/settings/security/screenlock/PinScramblePreferenceController.java b/src/com/android/settings/security/screenlock/PinScramblePreferenceController.java
+index 6d7ae8a20c..49ca5f0e09 100644
+--- a/src/com/android/settings/security/screenlock/PinScramblePreferenceController.java
++++ b/src/com/android/settings/security/screenlock/PinScramblePreferenceController.java
+@@ -18,6 +18,8 @@ package com.android.settings.security.screenlock;
+ 
+ import android.app.admin.DevicePolicyManager;
+ import android.content.Context;
++import android.ext.settings.ExtSettings;
++import android.os.UserHandle;
+ import androidx.preference.Preference;
+ import androidx.preference.TwoStatePreference;
+ 
+@@ -52,12 +54,23 @@ public class PinScramblePreferenceController extends AbstractPreferenceControlle
+         return KEY_LOCKSCREEN_SCRAMBLE_PIN_LAYOUT;
+     }
+ 
++    // The toggle now stores GrapheneOS's setting (Settings.Secure, readable only by SystemUI and
++    // Settings). LineageOS kept it in LineageSettings.System, which every app can read: move an
++    // old "on" over once and clear the old value.
+     @Override
+     public void updateState(Preference preference) {
+-        ((TwoStatePreference) preference).setChecked(LineageSettings.System.getInt(
+-                mContext.getContentResolver(),
+-                LineageSettings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT,
+-                0) == 1);
++        if (LineageSettings.System.getIntForUser(mContext.getContentResolver(),
++                LineageSettings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT, 0, mUserId) == 1) {
++            ExtSettings.SCRAMBLE_LOCKSCREEN_PIN_LAYOUT_PRIMARY.put(userContext(), true);
++            LineageSettings.System.putIntForUser(mContext.getContentResolver(),
++                    LineageSettings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT, 0, mUserId);
++        }
++        ((TwoStatePreference) preference).setChecked(
++                ExtSettings.SCRAMBLE_LOCKSCREEN_PIN_LAYOUT_PRIMARY.get(mContext, mUserId));
++    }
++
++    private Context userContext() {
++        return mContext.createContextAsUser(UserHandle.of(mUserId), 0);
+     }
+ 
+     private boolean isPinLock() {
+@@ -69,10 +82,6 @@ public class PinScramblePreferenceController extends AbstractPreferenceControlle
+ 
+     @Override
+     public boolean onPreferenceChange(Preference preference, Object newValue) {
+-        LineageSettings.System.putInt(
+-                mContext.getContentResolver(),
+-                LineageSettings.System.LOCKSCREEN_PIN_SCRAMBLE_LAYOUT,
+-                (Boolean) newValue ? 1 : 0);
+-        return true;
++        return ExtSettings.SCRAMBLE_LOCKSCREEN_PIN_LAYOUT_PRIMARY.put(userContext(), (Boolean) newValue);
+     }
+ }
