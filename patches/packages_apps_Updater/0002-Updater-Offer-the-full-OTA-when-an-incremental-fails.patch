@@ -1,0 +1,138 @@
+From 8fb205ce2dad22cff2be81c1c27cd4eb09efc9d4 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sat, 19 Dec 2026 11:15:31 +0000
+Subject: [PATCH 2/9] Updater: Offer the full OTA when an incremental fails
+
+An incremental package only applies when the source partitions match
+exactly. Once update_engine rejects one, it fails every time, and
+because the feed's full OTA of the same build was hidden in favour of
+the incremental, there was nothing else to install.
+
+Remember the builds whose incremental failed here and stop hiding their
+full OTA, then fetch the feed again so it shows up. GrapheneOS's Updater
+falls back to the full package the same way.
+
+Change-Id: I17a1084c1dd9c07c7874562d78f0bb0f9b68d7a6
+---
+ .../lineageos/updater/UpdaterApplication.kt   |  2 +
+ .../updater/controller/ABUpdateInstaller.java |  8 ++++
+ .../updater/data/UpdatesRepository.kt         |  7 +++-
+ .../updater/util/IncrementalFallback.kt       | 37 +++++++++++++++++++
+ 4 files changed, 52 insertions(+), 2 deletions(-)
+ create mode 100644 app/src/main/java/org/lineageos/updater/util/IncrementalFallback.kt
+
+diff --git a/app/src/main/java/org/lineageos/updater/UpdaterApplication.kt b/app/src/main/java/org/lineageos/updater/UpdaterApplication.kt
+index f8fd572..2944480 100644
+--- a/app/src/main/java/org/lineageos/updater/UpdaterApplication.kt
++++ b/app/src/main/java/org/lineageos/updater/UpdaterApplication.kt
+@@ -18,6 +18,7 @@ import org.lineageos.updater.data.source.local.UpdatesLocalDataSource
+ import org.lineageos.updater.data.source.network.UpdatesNetworkDataSource
+ import org.lineageos.updater.notifications.NotificationHelper
+ import org.lineageos.updater.util.BatteryMonitor
++import org.lineageos.updater.util.IncrementalFallback
+ import org.lineageos.updater.util.NetworkMonitor
+ 
+ class UpdaterApplication : Application() {
+@@ -40,6 +41,7 @@ class UpdaterApplication : Application() {
+             notificationHelper = notificationHelper,
+             networkDataSource = networkDataSource,
+             localDataSource = localDataSource,
++            failedIncrementalTargets = { IncrementalFallback.failedTargets(applicationContext) },
+         )
+     }
+ 
+diff --git a/app/src/main/java/org/lineageos/updater/controller/ABUpdateInstaller.java b/app/src/main/java/org/lineageos/updater/controller/ABUpdateInstaller.java
+index b012b2d..fce4732 100644
+--- a/app/src/main/java/org/lineageos/updater/controller/ABUpdateInstaller.java
++++ b/app/src/main/java/org/lineageos/updater/controller/ABUpdateInstaller.java
+@@ -21,6 +21,8 @@ import org.lineageos.updater.data.UserPreferencesRepository;
+ import org.lineageos.updater.download.SingleRangeHttpFetcher;
+ import org.lineageos.updater.misc.Constants;
+ import org.lineageos.updater.misc.Utils;
++import org.lineageos.updater.updatescheck.UpdatesCheckWorker;
++import org.lineageos.updater.util.IncrementalFallback;
+ 
+ import java.io.BufferedReader;
+ import java.io.File;
+@@ -108,6 +110,12 @@ class ABUpdateInstaller {
+             if (errorCode != UpdateEngine.ErrorCodeConstants.SUCCESS) {
+                 installationDone(false);
+                 Update update = mUpdaterController.getUpdate(mDownloadId);
++                if (update.isIncremental()) {
++                    // Offer the full OTA of this build from now on, and fetch the feed
++                    // again so it shows up.
++                    IncrementalFallback.markFailed(mContext, update.getTimestamp());
++                    UpdatesCheckWorker.scheduleOneshotCheck(mContext);
++                }
+                 mUpdaterController.setUpdate(mDownloadId, update.toBuilder()
+                         .setInstallProgress(0)
+                         .setStatus(UpdateStatus.INSTALLATION_FAILED)
+diff --git a/app/src/main/java/org/lineageos/updater/data/UpdatesRepository.kt b/app/src/main/java/org/lineageos/updater/data/UpdatesRepository.kt
+index 9a59f32..7a6c831 100644
+--- a/app/src/main/java/org/lineageos/updater/data/UpdatesRepository.kt
++++ b/app/src/main/java/org/lineageos/updater/data/UpdatesRepository.kt
+@@ -25,6 +25,7 @@ class UpdatesRepository(
+     private val notificationHelper: NotificationHelper,
+     private val networkDataSource: UpdatesNetworkDataSource,
+     private val localDataSource: UpdatesLocalDataSource,
++    private val failedIncrementalTargets: () -> Set<Long>,
+ ) {
+     fun observeLocalUpdates(): Flow<List<Update>> = localDataSource.observeUpdates()
+ 
+@@ -94,9 +95,11 @@ class UpdatesRepository(
+ 
+     // One feed serves every build: it lists the full OTA plus incrementals from
+     // several older builds. Where an incremental applies to the running build,
+-    // offer it instead of the full OTA of the same build.
++    // offer it instead of the full OTA of the same build, unless that incremental
++    // already failed to install here (IncrementalFallback).
+     private fun preferIncremental(updates: List<Update>): List<Update> {
+-        val incrementalBuilds = updates.filter { it.isIncremental }.map { it.timestamp }.toSet()
++        val incrementalBuilds = updates.filter { it.isIncremental }.map { it.timestamp }.toSet() -
++                failedIncrementalTargets()
+         return updates.filter { it.isIncremental || it.timestamp !in incrementalBuilds }
+     }
+ 
+diff --git a/app/src/main/java/org/lineageos/updater/util/IncrementalFallback.kt b/app/src/main/java/org/lineageos/updater/util/IncrementalFallback.kt
+new file mode 100644
+index 0000000..3efbed0
+--- /dev/null
++++ b/app/src/main/java/org/lineageos/updater/util/IncrementalFallback.kt
+@@ -0,0 +1,37 @@
++/*
++ * SPDX-FileCopyrightText: The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package org.lineageos.updater.util
++
++import android.content.Context
++import androidx.preference.PreferenceManager
++import org.lineageos.updater.deviceinfo.DeviceInfoUtils
++
++/**
++ * Builds whose incremental package failed to install on this device. An incremental only applies
++ * when the source partitions match exactly, so once update_engine rejects it, it keeps failing;
++ * for those builds the feed's full OTA is offered again, as GrapheneOS's Updater does.
++ */
++object IncrementalFallback {
++    private const val PREF_FAILED_TARGETS = "failed_incremental_targets"
++
++    @JvmStatic
++    fun markFailed(context: Context, targetTimestamp: Long) {
++        val targets = failedTargets(context).map { it.toString() }.toMutableSet()
++        targets.add(targetTimestamp.toString())
++        PreferenceManager.getDefaultSharedPreferences(context).edit()
++            .putStringSet(PREF_FAILED_TARGETS, targets)
++            .apply()
++    }
++
++    @JvmStatic
++    fun failedTargets(context: Context): Set<Long> =
++        PreferenceManager.getDefaultSharedPreferences(context)
++            .getStringSet(PREF_FAILED_TARGETS, emptySet()).orEmpty()
++            .mapNotNull { it.toLongOrNull() }
++            // builds at or below the running one can't be installed anyway
++            .filter { it > DeviceInfoUtils.buildDateTimestamp }
++            .toSet()
++}

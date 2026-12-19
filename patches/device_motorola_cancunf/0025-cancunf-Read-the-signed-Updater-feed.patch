@@ -1,0 +1,31 @@
+From 55060dfdd9a2276ef180a633260fc6658bc7fd06 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sat, 19 Dec 2026 11:24:15 +0000
+Subject: [PATCH] cancunf: Read the signed Updater feed
+
+Point the Updater at ota/signed.json, the feed signed with the key whose
+public half the Updater now carries. The Updater refuses any feed that
+is not signed with it, is for another device, older than one it has
+seen, or expired. Builds before this one keep reading ota/feed.json,
+which build/publish.sh still writes.
+---
+ lineage_cancunf.mk | 8 +++++---
+ 1 file changed, 5 insertions(+), 3 deletions(-)
+
+diff --git a/lineage_cancunf.mk b/lineage_cancunf.mk
+index ef06007..4fab8d6 100644
+--- a/lineage_cancunf.mk
++++ b/lineage_cancunf.mk
+@@ -35,7 +35,9 @@ PRODUCT_BUILD_PROP_OVERRIDES += \
+ # serves it without a redirect, which the Updater does not follow. The
+ # feed lists the full OTA and every incremental; the Updater (patch 0001)
+ # keeps only what applies to the running build, so every build, published or
+-# not, reads the same file. Property values are capped at 91 bytes; this one
+-# is 89.
++# not, reads the same file. signed.json is that list signed with the feed key
++# (build/feed-sign.sh); the Updater carries the public key and accepts no other
++# feed (Updater patch "accept only a signed feed"). Older builds keep reading
++# feed.json. Property values are capped at 91 bytes; this one is 91.
+ PRODUCT_SYSTEM_PROPERTIES += \
+-    lineage.updater.uri=https://raw.githubusercontent.com/coffeegrind123/cancunf-lineage24-hardened/ota/feed.json
++    lineage.updater.uri=https://raw.githubusercontent.com/coffeegrind123/cancunf-lineage24-hardened/ota/signed.json

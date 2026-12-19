@@ -1,0 +1,248 @@
+From 1cc85382fe575ed9431db83da16eedbd9b1d292b Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sat, 19 Dec 2026 11:18:56 +0000
+Subject: [PATCH 5/9] Updater: Say why an install failed, retry it
+
+The failure notification only said "Install error". Record the reason
+where the install fails, update_engine's error code with its name or
+the network error while reading the payload properties, and show it in
+the notification, as GrapheneOS's Updater does.
+
+With automatic updates on, try again 10 minutes later under the same
+conditions; GrapheneOS's Updater retries the same way. After a failed
+incremental that retry installs the full OTA. Only the periodic check
+and its retries install; the one-off refresh after a failed incremental
+only updates the list.
+
+Change-Id: I6e24439033a70461701b17fd044d7a800c668c9a
+---
+ .../updater/controller/ABUpdateInstaller.java |  9 ++++
+ .../updater/controller/InstallError.kt        | 40 ++++++++++++++++++
+ .../updater/controller/UpdaterService.java    | 13 +++++-
+ .../updatescheck/UpdatesCheckWorker.kt        | 42 +++++++++++++++++--
+ app/src/main/res/values/strings_hardened.xml  |  3 ++
+ 5 files changed, 102 insertions(+), 5 deletions(-)
+ create mode 100644 app/src/main/java/org/lineageos/updater/controller/InstallError.kt
+
+diff --git a/app/src/main/java/org/lineageos/updater/controller/ABUpdateInstaller.java b/app/src/main/java/org/lineageos/updater/controller/ABUpdateInstaller.java
+index 9fc4a51..2240b27 100644
+--- a/app/src/main/java/org/lineageos/updater/controller/ABUpdateInstaller.java
++++ b/app/src/main/java/org/lineageos/updater/controller/ABUpdateInstaller.java
+@@ -14,6 +14,7 @@ import android.util.Log;
+ 
+ import androidx.preference.PreferenceManager;
+ 
++import org.lineageos.updater.R;
+ import org.lineageos.updater.UpdaterApplication;
+ import org.lineageos.updater.data.Update;
+ import org.lineageos.updater.data.UpdateStatus;
+@@ -108,6 +109,11 @@ class ABUpdateInstaller {
+         @Override
+         public void onPayloadApplicationComplete(int errorCode) {
+             if (errorCode != UpdateEngine.ErrorCodeConstants.SUCCESS) {
++                String error = InstallError.describeUpdateEngineError(errorCode);
++                Log.e(TAG, "update_engine failed: " + error);
++                InstallError.record(mContext,
++                        mContext.getString(R.string.install_error_update_engine, error));
++                UpdatesCheckWorker.scheduleRetry(mContext);
+                 installationDone(false);
+                 Update update = mUpdaterController.getUpdate(mDownloadId);
+                 if (update.isIncremental()) {
+@@ -257,6 +263,9 @@ class ABUpdateInstaller {
+                         update.getPayloadSize(), headerKeyValuePairs);
+             } catch (IOException | ServiceSpecificException e) {
+                 Log.e(TAG, "Could not prepare streaming update", e);
++                InstallError.record(mContext,
++                        mContext.getString(R.string.install_error_stream, e.getMessage()));
++                UpdatesCheckWorker.scheduleRetry(mContext);
+                 mUpdaterController.setUpdate(downloadId,
+                         update.withStatus(UpdateStatus.INSTALLATION_FAILED));
+                 mUpdaterController.notifyUpdateChange(downloadId);
+diff --git a/app/src/main/java/org/lineageos/updater/controller/InstallError.kt b/app/src/main/java/org/lineageos/updater/controller/InstallError.kt
+new file mode 100644
+index 0000000..dd24608
+--- /dev/null
++++ b/app/src/main/java/org/lineageos/updater/controller/InstallError.kt
+@@ -0,0 +1,40 @@
++/*
++ * SPDX-FileCopyrightText: The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package org.lineageos.updater.controller
++
++import android.content.Context
++import android.os.UpdateEngine
++import androidx.preference.PreferenceManager
++
++/**
++ * Why the last install failed, for the failure notification. GrapheneOS's Updater names the
++ * failing step and the error; the stock Updater only said "Install error".
++ */
++object InstallError {
++    private const val PREF_LAST_INSTALL_ERROR = "last_install_error"
++
++    /** Records why the install failed; null clears it when a new install starts. */
++    @JvmStatic
++    fun record(context: Context, detail: String?) {
++        PreferenceManager.getDefaultSharedPreferences(context).edit()
++            .putString(PREF_LAST_INSTALL_ERROR, detail)
++            .apply()
++    }
++
++    @JvmStatic
++    fun last(context: Context): String? =
++        PreferenceManager.getDefaultSharedPreferences(context)
++            .getString(PREF_LAST_INSTALL_ERROR, null)
++
++    /** update_engine's error code with its name, e.g. "20 (DOWNLOAD_STATE_INITIALIZATION_ERROR)". */
++    @JvmStatic
++    fun describeUpdateEngineError(code: Int): String {
++        val name = UpdateEngine.ErrorCodeConstants::class.java.fields.firstOrNull {
++            it.type == Int::class.javaPrimitiveType && runCatching { it.getInt(null) }.getOrNull() == code
++        }?.name
++        return if (name != null) "$code ($name)" else code.toString()
++    }
++}
+diff --git a/app/src/main/java/org/lineageos/updater/controller/UpdaterService.java b/app/src/main/java/org/lineageos/updater/controller/UpdaterService.java
+index 9eec652..dd488a3 100644
+--- a/app/src/main/java/org/lineageos/updater/controller/UpdaterService.java
++++ b/app/src/main/java/org/lineageos/updater/controller/UpdaterService.java
+@@ -183,6 +183,7 @@ public class UpdaterService extends Service {
+                 Log.e(TAG, "Unknown download action");
+             }
+         } else if (ACTION_INSTALL_UPDATE.equals(intent.getAction())) {
++            InstallError.record(this, null);
+             String downloadId = intent.getStringExtra(EXTRA_DOWNLOAD_ID);
+             Update update = mUpdaterController.getUpdate(downloadId);
+             if (update == null) {
+@@ -214,6 +215,7 @@ public class UpdaterService extends Service {
+                 }
+             } catch (IOException | ServiceSpecificException e) {
+                 Log.e(TAG, "Could not install update", e);
++                InstallError.record(this, String.valueOf(e.getMessage()));
+                 mUpdaterController.setUpdate(downloadId, mUpdaterController.getUpdate(downloadId)
+                         .withStatus(UpdateStatus.INSTALLATION_FAILED));
+                 mUpdaterController.notifyUpdateChange(downloadId);
+@@ -430,10 +432,19 @@ public class UpdaterService extends Service {
+             }
+             case INSTALLATION_FAILED: {
+                 stopForeground(STOP_FOREGROUND_DETACH);
+-                mNotificationBuilder.setStyle(null);
++                mNotificationBuilder.mActions.clear();
+                 mNotificationBuilder.setSmallIcon(android.R.drawable.stat_sys_warning);
+                 mNotificationBuilder.setProgress(0, 0, false);
+                 String text = getString(R.string.installing_update_error);
++                // Say why, as GrapheneOS's Updater does; the reason is recorded where the
++                // install failed (InstallError).
++                String detail = InstallError.last(this);
++                if (detail != null) {
++                    text = text + ": " + detail;
++                }
++                mNotificationStyle.setSummaryText(null);
++                mNotificationStyle.bigText(text);
++                mNotificationBuilder.setStyle(mNotificationStyle);
+                 mNotificationBuilder.setContentText(text);
+                 mNotificationBuilder.setTicker(text);
+                 mNotificationBuilder.setOngoing(false);
+diff --git a/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheckWorker.kt b/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheckWorker.kt
+index 6002164..921b625 100644
+--- a/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheckWorker.kt
++++ b/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheckWorker.kt
+@@ -17,6 +17,7 @@ import androidx.work.OneTimeWorkRequestBuilder
+ import androidx.work.PeriodicWorkRequestBuilder
+ import androidx.work.WorkManager
+ import androidx.work.WorkerParameters
++import androidx.work.workDataOf
+ import kotlinx.coroutines.CoroutineScope
+ import kotlinx.coroutines.Dispatchers
+ import kotlinx.coroutines.SupervisorJob
+@@ -25,6 +26,7 @@ import org.lineageos.updater.UpdaterApplication
+ import org.lineageos.updater.data.CheckInterval
+ import org.lineageos.updater.data.UserPreferencesRepository
+ import kotlin.time.Duration.Companion.hours
++import kotlin.time.Duration.Companion.minutes
+ import kotlin.time.toJavaDuration
+ 
+ class UpdatesCheckWorker(
+@@ -37,10 +39,14 @@ class UpdatesCheckWorker(
+             val fetchedAt = application.updatesRepository.fetchUpdates()
+             if (fetchedAt != null) {
+                 application.appStateRepository.setLastCheckedTimestamp(fetchedAt)
+-                try {
+-                    AutoInstaller.maybeInstall(application)
+-                } catch (e: Exception) {
+-                    Log.e(TAG, "Automatic install failed to start", e)
++                // only the periodic check and its retries install; a one-off check
++                // (a refresh after a failed incremental) just updates the list
++                if (inputData.getBoolean(KEY_AUTO_INSTALL, false)) {
++                    try {
++                        AutoInstaller.maybeInstall(application)
++                    } catch (e: Exception) {
++                        Log.e(TAG, "Automatic install failed to start", e)
++                    }
+                 }
+             }
+             Result.success()
+@@ -53,7 +59,9 @@ class UpdatesCheckWorker(
+     companion object {
+         private const val TAG = "UpdatesCheckWorker"
+ 
++        private const val KEY_AUTO_INSTALL = "auto_install"
+         private const val WORK_NAME_ONESHOT = "update_check_oneshot"
++        private const val WORK_NAME_RETRY = "update_install_retry"
+         private const val WORK_NAME_PERIODIC = "update_check_periodic"
+ 
+         private val networkConstraints = Constraints.Builder()
+@@ -76,6 +84,31 @@ class UpdatesCheckWorker(
+             )
+         }
+ 
++        /**
++         * After a failed install, try again in a while under the automatic-update conditions:
++         * GrapheneOS's Updater retries the same way. Does nothing unless automatic updates are
++         * on; the user retries by hand otherwise.
++         */
++        @JvmStatic
++        fun scheduleRetry(context: Context) {
++            CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
++                val prefs =
++                    (context.applicationContext as UpdaterApplication).userPreferencesRepository
++                if (!prefs.getPeriodicCheckEnabled() || !prefs.getAutoInstall()) {
++                    return@launch
++                }
++                WorkManager.getInstance(context).enqueueUniqueWork(
++                    WORK_NAME_RETRY,
++                    ExistingWorkPolicy.REPLACE,
++                    OneTimeWorkRequestBuilder<UpdatesCheckWorker>()
++                        .setConstraints(periodicConstraints(prefs))
++                        .setInitialDelay(10.minutes.toJavaDuration())
++                        .setInputData(workDataOf(KEY_AUTO_INSTALL to true))
++                        .build(),
++                )
++            }
++        }
++
+         @JvmStatic
+         fun schedulePeriodicCheck(context: Context) {
+             CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+@@ -133,6 +166,7 @@ class UpdatesCheckWorker(
+                 PeriodicWorkRequestBuilder<UpdatesCheckWorker>(interval.duration.toJavaDuration())
+                     .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1.hours.toJavaDuration())
+                     .setConstraints(constraints)
++                    .setInputData(workDataOf(KEY_AUTO_INSTALL to true))
+                     .build()
+ 
+             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
+diff --git a/app/src/main/res/values/strings_hardened.xml b/app/src/main/res/values/strings_hardened.xml
+index 00fe45c..f566cbb 100644
+--- a/app/src/main/res/values/strings_hardened.xml
++++ b/app/src/main/res/values/strings_hardened.xml
+@@ -19,4 +19,7 @@
+ 
+     <string name="menu_idle_reboot">Reboot automatically when idle</string>
+     <string name="menu_idle_reboot_summary">After an update is installed, reboot into it once the device has been idle for a while</string>
++
++    <string name="install_error_update_engine">update_engine error <xliff:g id="error" example="20 (DOWNLOAD_STATE_INITIALIZATION_ERROR)">%1</xliff:g></string>
++    <string name="install_error_stream">could not read the update from the server (<xliff:g id="reason" example="timeout">%1</xliff:g>)</string>
+ </resources>

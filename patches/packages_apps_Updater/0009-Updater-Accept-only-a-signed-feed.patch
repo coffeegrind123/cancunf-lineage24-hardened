@@ -1,0 +1,384 @@
+From 29bd2bc1bf1f2b3adf66176280e66ab35700f77d Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sat, 19 Dec 2026 11:24:01 +0000
+Subject: [PATCH 9/9] Updater: Accept only a signed feed
+
+TLS only proves the update list came from the server. Whoever controls
+the server, or the account behind it, can serve any list: drop a new
+build from it, or keep serving an old one so the phone never hears of
+an update. Neither LineageOS's nor GrapheneOS's Updater checks more.
+
+When the build sets updater_feed_public_key, the feed must be an
+envelope {payload, signature}: an ECDSA P-256 signature (SHA256withECDSA)
+over the exact payload bytes, made with the publisher's offline key.
+The payload must be for this device, issued no earlier than the newest
+signed list this device accepted (an old list can't be replayed), and
+not past its expiry date (a server that keeps replaying the newest list
+is noticed once it runs out; the publisher re-signs well before).
+
+A rejected feed shows its reason in the app and, from the background
+check, in a notification, and is not retried before the next period.
+Without a key the Updater reads the plain list, as upstream does.
+
+The key is cancunf-lineage24-hardened's (build/feed-key.sh); its feed
+is ota/signed.json, written by build/publish.sh and re-signed by
+build/feed-refresh.sh.
+
+Change-Id: Id07477bd8df1a94088a7f5253cc2103aa9cd77b3
+---
+ .../org/lineageos/updater/UpdatesViewModel.kt |   6 +
+ .../updater/data/source/network/SignedFeed.kt | 126 ++++++++++++++++++
+ .../network/UpdatesNetworkDataSource.kt       |   6 +
+ .../notifications/NotificationHelper.kt       |  26 ++++
+ .../updater/updatescheck/UpdatesCheck.kt      |  13 +-
+ .../updatescheck/UpdatesCheckWorker.kt        |   7 +
+ app/src/main/res/values/config.xml            |   5 +
+ app/src/main/res/values/strings_hardened.xml  |   8 ++
+ 8 files changed, 195 insertions(+), 2 deletions(-)
+ create mode 100644 app/src/main/java/org/lineageos/updater/data/source/network/SignedFeed.kt
+
+diff --git a/app/src/main/java/org/lineageos/updater/UpdatesViewModel.kt b/app/src/main/java/org/lineageos/updater/UpdatesViewModel.kt
+index 0ef2321..6df087e 100644
+--- a/app/src/main/java/org/lineageos/updater/UpdatesViewModel.kt
++++ b/app/src/main/java/org/lineageos/updater/UpdatesViewModel.kt
+@@ -19,7 +19,9 @@ import kotlinx.coroutines.flow.filter
+ import kotlinx.coroutines.flow.onEach
+ import kotlinx.coroutines.flow.update
+ import kotlinx.coroutines.launch
++import androidx.annotation.StringRes
+ import org.lineageos.updater.data.Update
++import org.lineageos.updater.data.source.network.FeedRejectedException
+ import org.lineageos.updater.updatescheck.UpdatesCheckModel
+ import org.lineageos.updater.updatescheck.UpdatesCheckState
+ 
+@@ -34,11 +36,13 @@ class UpdatesViewModel(
+         val isOnline: Boolean = true,
+         val lastCheckedTimestamp: Long = 0L,
+         val hasUpdateCheckFailed: Boolean = false,
++        @StringRes val feedRejectedReason: Int? = null,
+     ) {
+         val updatesCheckModel = UpdatesCheckModel(
+             state = when {
+                 isCheckingForUpdates -> UpdatesCheckState.Checking
+                 !isOnline -> UpdatesCheckState.NoInternet
++                feedRejectedReason != null -> UpdatesCheckState.Rejected(feedRejectedReason)
+                 hasUpdateCheckFailed -> UpdatesCheckState.Error
+                 else -> UpdatesCheckState.Idle
+             },
+@@ -88,6 +92,7 @@ class UpdatesViewModel(
+                 it.copy(
+                     isCheckingForUpdates = true,
+                     hasUpdateCheckFailed = false,
++                    feedRejectedReason = null,
+                 )
+             }
+             try {
+@@ -102,6 +107,7 @@ class UpdatesViewModel(
+                     it.copy(
+                         isCheckingForUpdates = false,
+                         hasUpdateCheckFailed = true,
++                        feedRejectedReason = (e as? FeedRejectedException)?.reason,
+                     )
+                 }
+             }
+diff --git a/app/src/main/java/org/lineageos/updater/data/source/network/SignedFeed.kt b/app/src/main/java/org/lineageos/updater/data/source/network/SignedFeed.kt
+new file mode 100644
+index 0000000..6dfbeb0
+--- /dev/null
++++ b/app/src/main/java/org/lineageos/updater/data/source/network/SignedFeed.kt
+@@ -0,0 +1,126 @@
++/*
++ * SPDX-FileCopyrightText: The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++@file:OptIn(ExperimentalSerializationApi::class)
++
++package org.lineageos.updater.data.source.network
++
++import android.content.Context
++import android.util.Base64
++import androidx.annotation.StringRes
++import androidx.preference.PreferenceManager
++import kotlinx.serialization.ExperimentalSerializationApi
++import kotlinx.serialization.SerialName
++import kotlinx.serialization.Serializable
++import kotlinx.serialization.json.Json
++import kotlinx.serialization.json.JsonIgnoreUnknownKeys
++import org.lineageos.updater.R
++import org.lineageos.updater.deviceinfo.DeviceInfoUtils
++import java.io.IOException
++import java.security.KeyFactory
++import java.security.Signature
++import java.security.spec.X509EncodedKeySpec
++
++/** The feed could not be trusted; [reason] says why, for the UI. */
++class FeedRejectedException(@StringRes val reason: Int, message: String) : IOException(message)
++
++@Suppress("PROVIDED_RUNTIME_TOO_LOW")
++@Serializable
++@JsonIgnoreUnknownKeys
++private data class SignedFeedEnvelope(
++    @SerialName("payload") val payload: String,
++    @SerialName("signature") val signature: String,
++)
++
++@Suppress("PROVIDED_RUNTIME_TOO_LOW")
++@Serializable
++@JsonIgnoreUnknownKeys
++private data class SignedFeedPayload(
++    @SerialName("format") val format: Int,
++    @SerialName("device") val device: String,
++    @SerialName("issued") val issued: Long,
++    @SerialName("expires") val expires: Long,
++    @SerialName("updates") val updates: List<NetworkUpdate>,
++)
++
++/**
++ * A feed signed with the build's feed key (build/feed-sign.sh in cancunf-lineage24-hardened).
++ * TLS only says the list came from the server; anyone who controls the server or the account
++ * behind it could serve any list, and the Updater would believe it. Neither LineageOS's nor
++ * GrapheneOS's Updater checks more than TLS. Here the list must be:
++ *  - signed with the key built into this Updater (ECDSA P-256, SHA256withECDSA over the exact
++ *    payload bytes),
++ *  - for this device,
++ *  - issued no earlier than the newest signed list this device has accepted, so an old list
++ *    can't be replayed to hide a newer build,
++ *  - not expired, so a server that keeps replaying the newest list it ever signed is noticed
++ *    once that list runs out (the publisher re-signs well before; build/feed-refresh.sh).
++ * Downgrades are refused separately, by the Updater and by update_engine.
++ */
++object SignedFeed {
++    private const val FORMAT = 1
++    private const val PREF_LAST_ISSUED = "signed_feed_last_issued"
++
++    fun open(context: Context, body: String, publicKeyBase64: String): List<NetworkUpdate> {
++        val envelope = try {
++            Json.decodeFromString<SignedFeedEnvelope>(body)
++        } catch (e: IllegalArgumentException) {
++            throw FeedRejectedException(R.string.feed_error_unsigned, "not a signed feed: $e")
++        }
++
++        val payloadBytes = try {
++            Base64.decode(envelope.payload, Base64.DEFAULT)
++        } catch (e: IllegalArgumentException) {
++            throw FeedRejectedException(R.string.feed_error_signature, "bad payload encoding: $e")
++        }
++        val verified = try {
++            val key = KeyFactory.getInstance("EC").generatePublic(
++                X509EncodedKeySpec(Base64.decode(publicKeyBase64, Base64.DEFAULT))
++            )
++            Signature.getInstance("SHA256withECDSA").run {
++                initVerify(key)
++                update(payloadBytes)
++                verify(Base64.decode(envelope.signature, Base64.DEFAULT))
++            }
++        } catch (e: Exception) {
++            throw FeedRejectedException(R.string.feed_error_signature, "signature check failed: $e")
++        }
++        if (!verified) {
++            throw FeedRejectedException(R.string.feed_error_signature, "bad signature")
++        }
++
++        val payload = try {
++            Json.decodeFromString<SignedFeedPayload>(payloadBytes.decodeToString())
++        } catch (e: IllegalArgumentException) {
++            throw FeedRejectedException(R.string.feed_error_format, "unreadable payload: $e")
++        }
++        if (payload.format != FORMAT) {
++            throw FeedRejectedException(R.string.feed_error_format, "format ${payload.format}")
++        }
++        if (payload.device != DeviceInfoUtils.device) {
++            throw FeedRejectedException(
++                R.string.feed_error_device, "feed for ${payload.device}, not ${DeviceInfoUtils.device}"
++            )
++        }
++
++        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
++        val lastIssued = prefs.getLong(PREF_LAST_ISSUED, 0)
++        if (payload.issued < lastIssued) {
++            throw FeedRejectedException(
++                R.string.feed_error_rollback,
++                "feed issued ${payload.issued}, one issued $lastIssued was seen before"
++            )
++        }
++        if (System.currentTimeMillis() / 1000 > payload.expires) {
++            throw FeedRejectedException(
++                R.string.feed_error_expired, "feed expired at ${payload.expires}"
++            )
++        }
++        if (payload.issued > lastIssued) {
++            prefs.edit().putLong(PREF_LAST_ISSUED, payload.issued).apply()
++        }
++        return payload.updates
++    }
++}
+diff --git a/app/src/main/java/org/lineageos/updater/data/source/network/UpdatesNetworkDataSource.kt b/app/src/main/java/org/lineageos/updater/data/source/network/UpdatesNetworkDataSource.kt
+index 4ab99eb..28aec0f 100644
+--- a/app/src/main/java/org/lineageos/updater/data/source/network/UpdatesNetworkDataSource.kt
++++ b/app/src/main/java/org/lineageos/updater/data/source/network/UpdatesNetworkDataSource.kt
+@@ -48,6 +48,12 @@ class UpdatesNetworkDataSource(private val context: Context) {
+             response.body?.string() ?: throw IOException("Empty response body")
+         }
+ 
++        // A build with a feed key accepts only a feed signed with it (SignedFeed); without
++        // one the Updater reads the plain list, as upstream does.
++        val publicKey = context.getString(R.string.updater_feed_public_key).trim()
++        if (publicKey.isNotEmpty()) {
++            return SignedFeed.open(context, responseBody, publicKey)
++        }
+         return Json.decodeFromString<List<NetworkUpdate>>(responseBody)
+     }
+ }
+diff --git a/app/src/main/java/org/lineageos/updater/notifications/NotificationHelper.kt b/app/src/main/java/org/lineageos/updater/notifications/NotificationHelper.kt
+index 47489ac..4ab8f77 100644
+--- a/app/src/main/java/org/lineageos/updater/notifications/NotificationHelper.kt
++++ b/app/src/main/java/org/lineageos/updater/notifications/NotificationHelper.kt
+@@ -11,6 +11,7 @@ import android.app.NotificationManager
+ import android.app.PendingIntent
+ import android.content.Context
+ import android.content.Intent
++import androidx.annotation.StringRes
+ import androidx.core.content.getSystemService
+ import org.lineageos.updater.R
+ import org.lineageos.updater.UpdatesActivity
+@@ -101,6 +102,30 @@ class NotificationHelper(context: Context) {
+         notificationManager.notify(ID_INSTALL_ERROR, notification)
+     }
+ 
++    // A feed that was fetched but not trusted (SignedFeed): an attack, or a publisher that let
++    // the signed feed expire. Either way the user should know updates aren't arriving.
++    fun showFeedRejectedNotification(@StringRes reason: Int) {
++        val intent = PendingIntent.getActivity(
++            appContext, 0,
++            Intent(appContext, UpdatesActivity::class.java).apply {
++                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
++            },
++            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
++        )
++        val text = appContext.getString(reason)
++        val notification = Notification.Builder(appContext, CHANNEL_INSTALL_ERROR)
++            .setAutoCancel(true)
++            .setCategory(Notification.CATEGORY_ERROR)
++            .setVisibility(Notification.VISIBILITY_PUBLIC)
++            .setContentIntent(intent)
++            .setSmallIcon(R.drawable.ic_notification)
++            .setContentTitle(appContext.getString(R.string.feed_rejected_notification))
++            .setStyle(Notification.BigTextStyle().bigText(text))
++            .setContentText(text)
++            .build()
++        notificationManager.notify(ID_FEED_REJECTED, notification)
++    }
++
+     companion object {
+         const val CHANNEL_EXPORT = "export_notification_channel"
+         private const val CHANNEL_INSTALL_ERROR = "install_error_notification_channel"
+@@ -110,6 +135,7 @@ class NotificationHelper(context: Context) {
+         private const val ID_EXPORT = 16
+         private const val ID_INSTALL_ERROR = 0
+         private const val ID_NEW_UPDATES = 1
++        private const val ID_FEED_REJECTED = 2
+         private const val ID_ONGOING = 10
+     }
+ }
+diff --git a/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheck.kt b/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheck.kt
+index 9609642..c311283 100644
+--- a/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheck.kt
++++ b/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheck.kt
+@@ -53,6 +53,8 @@ sealed interface UpdatesCheckState {
+     data object Checking : UpdatesCheckState
+     data object NoInternet : UpdatesCheckState
+     data object Error : UpdatesCheckState
++    // the feed was fetched but not trusted (SignedFeed); reason is the message to show
++    data class Rejected(@StringRes val reason: Int) : UpdatesCheckState
+ }
+ 
+ data class UpdatesCheckModel(
+@@ -68,7 +70,8 @@ class UpdatesCheckUiState internal constructor(
+         UpdatesCheckState.Idle -> false
+         UpdatesCheckState.Checking,
+         UpdatesCheckState.NoInternet,
+-        UpdatesCheckState.Error -> true
++        UpdatesCheckState.Error,
++        is UpdatesCheckState.Rejected -> true
+     }
+ }
+ 
+@@ -91,7 +94,7 @@ fun UpdatesCheck(
+         horizontalAlignment = Alignment.CenterHorizontally,
+         verticalArrangement = Arrangement.spacedBy(SettingsDimension.itemPaddingVertical),
+     ) {
+-        when (uiState.displayedState) {
++        when (val state = uiState.displayedState) {
+             UpdatesCheckState.Idle -> Unit
+             UpdatesCheckState.Checking -> StatusContent(
+                 R.raw.sysupdater_progress,
+@@ -109,6 +112,12 @@ fun UpdatesCheck(
+                 R.string.updates_check_failed,
+                 iterations = 1,
+             )
++
++            is UpdatesCheckState.Rejected -> StatusContent(
++                R.raw.sysupdater_error,
++                state.reason,
++                iterations = 1,
++            )
+         }
+ 
+         if (model.canCheckForUpdates && uiState.displayedState !is UpdatesCheckState.Checking) {
+diff --git a/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheckWorker.kt b/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheckWorker.kt
+index 921b625..b5ab07b 100644
+--- a/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheckWorker.kt
++++ b/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheckWorker.kt
+@@ -25,6 +25,7 @@ import kotlinx.coroutines.launch
+ import org.lineageos.updater.UpdaterApplication
+ import org.lineageos.updater.data.CheckInterval
+ import org.lineageos.updater.data.UserPreferencesRepository
++import org.lineageos.updater.data.source.network.FeedRejectedException
+ import kotlin.time.Duration.Companion.hours
+ import kotlin.time.Duration.Companion.minutes
+ import kotlin.time.toJavaDuration
+@@ -50,6 +51,12 @@ class UpdatesCheckWorker(
+                 }
+             }
+             Result.success()
++        } catch (e: FeedRejectedException) {
++            // retrying soon won't change the answer; tell the user, try at the next period
++            Log.e(TAG, "Update feed rejected", e)
++            (applicationContext as UpdaterApplication).notificationHelper
++                .showFeedRejectedNotification(e.reason)
++            Result.success()
+         } catch (e: Exception) {
+             Log.e(TAG, "Update check failed", e)
+             Result.retry()
+diff --git a/app/src/main/res/values/config.xml b/app/src/main/res/values/config.xml
+index b4f696a..d4e2892 100644
+--- a/app/src/main/res/values/config.xml
++++ b/app/src/main/res/values/config.xml
+@@ -18,4 +18,9 @@
+ 
+     <!-- URL template for opening the device-specific downloads page from the update menu. -->
+     <string name="menu_downloads_url" translatable="false">https://download.lineageos.org/devices/<xliff:g id="device_name">%1$s</xliff:g>/builds</string>
++
++    <!-- Public key (base64 DER SubjectPublicKeyInfo, ECDSA P-256) that signs the update feed;
++         when set, only a feed signed with it is accepted (SignedFeed). From build/feed-key.sh
++         in cancunf-lineage24-hardened. Empty: the plain, unsigned feed, as upstream. -->
++    <string name="updater_feed_public_key" translatable="false">MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEFK4p2OwWjf+i+125SkB4dc0u6ldmi5hKf9ZNLMXYe3PJgL5wUWAm6DV7CZzRCX5M+3uYhaX2Zxsi9dOQ84BcAA==</string>
+ </resources>
+diff --git a/app/src/main/res/values/strings_hardened.xml b/app/src/main/res/values/strings_hardened.xml
+index f566cbb..3edf9d3 100644
+--- a/app/src/main/res/values/strings_hardened.xml
++++ b/app/src/main/res/values/strings_hardened.xml
+@@ -22,4 +22,12 @@
+ 
+     <string name="install_error_update_engine">update_engine error <xliff:g id="error" example="20 (DOWNLOAD_STATE_INITIALIZATION_ERROR)">%1</xliff:g></string>
+     <string name="install_error_stream">could not read the update from the server (<xliff:g id="reason" example="timeout">%1</xliff:g>)</string>
++
++    <string name="feed_rejected_notification">Updates can\'t be checked</string>
++    <string name="feed_error_unsigned">The update list is not signed. Updates are not being checked.</string>
++    <string name="feed_error_signature">The update list\'s signature is not valid. Updates are not being checked.</string>
++    <string name="feed_error_format">The update list is in a format this version can\'t read.</string>
++    <string name="feed_error_device">The update list is for another device.</string>
++    <string name="feed_error_rollback">The server sent an older update list than one this device already saw. It may be hiding a newer update.</string>
++    <string name="feed_error_expired">The update list has expired. The server may be hiding newer updates.</string>
+ </resources>

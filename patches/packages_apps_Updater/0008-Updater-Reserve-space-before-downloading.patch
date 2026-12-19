@@ -1,0 +1,90 @@
+From 720aa1297dd57e4113e8d80a4f19bf0cfac019d7 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sat, 19 Dec 2026 11:20:45 +0000
+Subject: [PATCH 8/9] Updater: Reserve space before downloading
+
+Ask StorageManager to free cached data for the whole package before a
+download starts, with FLAG_ALLOCATE_AGGRESSIVE as GrapheneOS's Updater
+does, so a 1.6 GB full OTA doesn't fail halfway for lack of space. If
+the space can't be found, the download stops with an error at once.
+Streamed installs store nothing and are unaffected.
+
+Change-Id: I6ee1c54b3756b01891098220230ddae03f0726bb
+---
+ app/org.lineageos.updater.xml                 |  1 +
+ app/src/main/AndroidManifest.xml              |  1 +
+ .../updater/controller/UpdaterController.java | 23 +++++++++++++++++++
+ 3 files changed, 25 insertions(+)
+
+diff --git a/app/org.lineageos.updater.xml b/app/org.lineageos.updater.xml
+index 0d3ced7..35fa8c1 100644
+--- a/app/org.lineageos.updater.xml
++++ b/app/org.lineageos.updater.xml
+@@ -6,6 +6,7 @@
+ <permissions>
+     <privapp-permissions package="org.lineageos.updater">
+         <permission name="android.permission.ACCESS_CACHE_FILESYSTEM"/>
++        <permission name="android.permission.ALLOCATE_AGGRESSIVE"/>
+         <permission name="android.permission.MANAGE_USERS" />
+         <permission name="android.permission.REBOOT"/>
+         <permission name="android.permission.RECOVERY"/>
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 87bc2d7..4af2ac4 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -9,6 +9,7 @@
+ 
+     <uses-permission android:name="android.permission.ACCESS_CACHE_FILESYSTEM" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
++    <uses-permission android:name="android.permission.ALLOCATE_AGGRESSIVE" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+     <uses-permission android:name="android.permission.INTERNET" />
+diff --git a/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java b/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java
+index 33df948..00cb1ed 100644
+--- a/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java
++++ b/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java
+@@ -9,6 +9,7 @@ import android.content.Context;
+ import android.content.Intent;
+ import android.os.PowerManager;
+ import android.os.SystemClock;
++import android.os.storage.StorageManager;
+ import android.util.Log;
+ 
+ import org.lineageos.updater.UpdaterApplication;
+@@ -300,6 +301,23 @@ public class UpdaterController {
+         }
+     }
+ 
++    // Free cached data for the whole package before downloading it, so a full OTA doesn't run
++    // out of space halfway; GrapheneOS's Updater does the same with FLAG_ALLOCATE_AGGRESSIVE.
++    private boolean reserveSpace(long bytes) {
++        if (bytes <= 0) {
++            return true;
++        }
++        try {
++            StorageManager storageManager = mContext.getSystemService(StorageManager.class);
++            storageManager.allocateBytes(storageManager.getUuidForPath(mDownloadRoot), bytes,
++                    StorageManager.FLAG_ALLOCATE_AGGRESSIVE);
++            return true;
++        } catch (IOException e) {
++            Log.e(TAG, "Not enough space for " + bytes + " bytes", e);
++            return false;
++        }
++    }
++
+     private boolean matchesFeed(Update update, File file) {
+         String mismatch = PackageCheck.mismatch(update, file);
+         if (mismatch == null) {
+@@ -420,6 +438,11 @@ public class UpdaterController {
+             Log.d(TAG, "Changing name with " + destination.getName());
+         }
+         entry.mUpdate = update.withFile(destination);
++        if (!reserveSpace(update.getFileSize())) {
++            entry.mUpdate = entry.mUpdate.withStatus(UpdateStatus.PAUSED_ERROR);
++            notifyUpdateChange(downloadId);
++            return;
++        }
+         DownloadClient downloadClient;
+         try {
+             downloadClient = new DownloadClient.Builder()

@@ -1,0 +1,241 @@
+From 24aeeecd6b73e5d7ab067fece3b2dacd848efb89 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sat, 19 Dec 2026 11:18:07 +0000
+Subject: [PATCH 4/9] Updater: Keep the reboot prompt, reboot when idle
+
+An installed A/B update protects nothing until the device reboots into
+it, and with automatic updates the notification may be the only sign
+one was installed. Make the "Update pending reboot" notification stay
+until the reboot instead of being swiped away, as GrapheneOS's does.
+
+Add GrapheneOS's optional idle reboot: once an update is installed, a
+job waits until the device is idle (WorkManager's device-idle
+constraint, at least 5 minutes later) and reboots into it. Off by
+default, as in GrapheneOS.
+
+Write the pending-reboot state with commit() so a job that runs right
+after it sees it.
+
+Change-Id: I79c1f07dace045fc3a69a008f72ba357cebeae04
+---
+ .../updater/controller/ABUpdateInstaller.java | 11 +++-
+ .../updater/controller/IdleRebootWorker.kt    | 61 +++++++++++++++++++
+ .../updater/controller/UpdaterController.java |  4 ++
+ .../updater/controller/UpdaterService.java    |  7 ++-
+ .../updater/data/UserPreferencesRepository.kt | 16 +++++
+ .../updater/preferences/PreferencesScreen.kt  | 11 ++++
+ app/src/main/res/values/strings_hardened.xml  |  3 +
+ 7 files changed, 110 insertions(+), 3 deletions(-)
+ create mode 100644 app/src/main/java/org/lineageos/updater/controller/IdleRebootWorker.kt
+
+diff --git a/app/src/main/java/org/lineageos/updater/controller/ABUpdateInstaller.java b/app/src/main/java/org/lineageos/updater/controller/ABUpdateInstaller.java
+index fce4732..9fc4a51 100644
+--- a/app/src/main/java/org/lineageos/updater/controller/ABUpdateInstaller.java
++++ b/app/src/main/java/org/lineageos/updater/controller/ABUpdateInstaller.java
+@@ -142,6 +142,11 @@ class ABUpdateInstaller {
+         return pref.getString(ABUpdateInstaller.PREF_INSTALLING_SUSPENDED_AB_ID, null) != null;
+     }
+ 
++    static synchronized boolean isWaitingForReboot(Context context) {
++        return PreferenceManager.getDefaultSharedPreferences(context)
++                .getString(Constants.PREF_NEEDS_REBOOT_ID, null) != null;
++    }
++
+     static synchronized boolean isWaitingForReboot(Context context, String downloadId) {
+         String waitingId = PreferenceManager.getDefaultSharedPreferences(context)
+                 .getString(Constants.PREF_NEEDS_REBOOT_ID, null);
+@@ -335,7 +340,11 @@ class ABUpdateInstaller {
+         PreferenceManager.getDefaultSharedPreferences(mContext).edit()
+                 .putString(Constants.PREF_NEEDS_REBOOT_ID, id)
+                 .remove(PREF_INSTALLING_AB_ID)
+-                .apply();
++                .commit();
++        if (needsReboot) {
++            // does nothing unless "reboot when idle" is on when it runs
++            IdleRebootWorker.schedule(mContext);
++        }
+     }
+ 
+     public void cancel() {
+diff --git a/app/src/main/java/org/lineageos/updater/controller/IdleRebootWorker.kt b/app/src/main/java/org/lineageos/updater/controller/IdleRebootWorker.kt
+new file mode 100644
+index 0000000..60b1617
+--- /dev/null
++++ b/app/src/main/java/org/lineageos/updater/controller/IdleRebootWorker.kt
+@@ -0,0 +1,61 @@
++/*
++ * SPDX-FileCopyrightText: The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package org.lineageos.updater.controller
++
++import android.content.Context
++import android.os.PowerManager
++import android.util.Log
++import androidx.core.content.getSystemService
++import androidx.work.Constraints
++import androidx.work.CoroutineWorker
++import androidx.work.ExistingWorkPolicy
++import androidx.work.OneTimeWorkRequestBuilder
++import androidx.work.WorkManager
++import androidx.work.WorkerParameters
++import org.lineageos.updater.UpdaterApplication
++import kotlin.time.Duration.Companion.minutes
++import kotlin.time.toJavaDuration
++
++/**
++ * Reboots into an installed update once the device is idle, if the user turned that on;
++ * GrapheneOS's Updater offers the same (its IdleReboot job). WorkManager's device-idle
++ * constraint means the screen has been off and the device unused for a while.
++ */
++class IdleRebootWorker(
++    context: Context,
++    params: WorkerParameters,
++) : CoroutineWorker(context, params) {
++    override suspend fun doWork(): Result {
++        val application = applicationContext as UpdaterApplication
++        if (!application.userPreferencesRepository.getIdleReboot()) {
++            return Result.success()
++        }
++        if (!UpdaterController.getInstance(application).isWaitingForReboot()) {
++            return Result.success()
++        }
++        Log.i(TAG, "device idle with an update installed, rebooting")
++        applicationContext.getSystemService<PowerManager>()?.reboot(null)
++        return Result.success()
++    }
++
++    companion object {
++        private const val TAG = "IdleRebootWorker"
++        private const val WORK_NAME = "idle_reboot"
++
++        @JvmStatic
++        fun schedule(context: Context) {
++            WorkManager.getInstance(context).enqueueUniqueWork(
++                WORK_NAME,
++                ExistingWorkPolicy.KEEP,
++                OneTimeWorkRequestBuilder<IdleRebootWorker>()
++                    .setConstraints(Constraints.Builder().setRequiresDeviceIdle(true).build())
++                    // GrapheneOS waits at least 5 minutes too
++                    .setInitialDelay(5.minutes.toJavaDuration())
++                    .build(),
++            )
++        }
++    }
++}
+diff --git a/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java b/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java
+index 341beeb..8a0317d 100644
+--- a/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java
++++ b/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java
+@@ -628,6 +628,10 @@ public class UpdaterController {
+         return ABUpdateInstaller.isInstallingUpdate(mContext);
+     }
+ 
++    public boolean isWaitingForReboot() {
++        return ABUpdateInstaller.isWaitingForReboot(mContext);
++    }
++
+     public boolean isWaitingForReboot(String downloadId) {
+         return ABUpdateInstaller.isWaitingForReboot(mContext, downloadId);
+     }
+diff --git a/app/src/main/java/org/lineageos/updater/controller/UpdaterService.java b/app/src/main/java/org/lineageos/updater/controller/UpdaterService.java
+index 58eb810..9eec652 100644
+--- a/app/src/main/java/org/lineageos/updater/controller/UpdaterService.java
++++ b/app/src/main/java/org/lineageos/updater/controller/UpdaterService.java
+@@ -418,8 +418,11 @@ public class UpdaterService extends Service {
+                         getString(R.string.reboot),
+                         getRebootPendingIntent());
+                 mNotificationBuilder.setTicker(text);
+-                mNotificationBuilder.setOngoing(false);
+-                mNotificationBuilder.setAutoCancel(true);
++                // Stays until the reboot, as GrapheneOS's: an installed update protects
++                // nothing until it runs, and with automatic updates this may be the only
++                // sign one was installed.
++                mNotificationBuilder.setOngoing(true);
++                mNotificationBuilder.setAutoCancel(false);
+                 mNotificationManager.notify(NOTIFICATION_ID, mNotificationBuilder.build());
+ 
+                 tryStopSelf();
+diff --git a/app/src/main/java/org/lineageos/updater/data/UserPreferencesRepository.kt b/app/src/main/java/org/lineageos/updater/data/UserPreferencesRepository.kt
+index f350cb4..d803055 100644
+--- a/app/src/main/java/org/lineageos/updater/data/UserPreferencesRepository.kt
++++ b/app/src/main/java/org/lineageos/updater/data/UserPreferencesRepository.kt
+@@ -19,6 +19,7 @@ import kotlinx.coroutines.flow.catch
+ import kotlinx.coroutines.flow.first
+ import kotlinx.coroutines.flow.map
+ import kotlinx.coroutines.runBlocking
++import org.lineageos.updater.controller.IdleRebootWorker
+ import org.lineageos.updater.deviceinfo.DeviceInfoUtils
+ import org.lineageos.updater.updatescheck.UpdatesCheckWorker
+ import java.io.IOException
+@@ -40,6 +41,7 @@ private object UserPreferencesKeys {
+     val AUTO_NETWORK = stringPreferencesKey("auto_network")
+     val AUTO_REQUIRES_CHARGING = booleanPreferencesKey("auto_requires_charging")
+     val CHECK_INTERVAL = stringPreferencesKey("check_interval")
++    val IDLE_REBOOT = booleanPreferencesKey("idle_reboot")
+     val METERED_NETWORK_WARNING = booleanPreferencesKey("metered_network_warning")
+     val PERIODIC_CHECK_ENABLED = booleanPreferencesKey("periodic_check_enabled")
+     val STREAM_UPDATES = booleanPreferencesKey("stream_updates")
+@@ -163,6 +165,20 @@ class UserPreferencesRepository(context: Context) {
+         UpdatesCheckWorker.reschedulePeriodicCheck(appContext)
+     }
+ 
++    // Off by default, as in GrapheneOS's Updater.
++    val idleRebootFlow: Flow<Boolean> = userPreferencesFlow.map { preferences ->
++        preferences[UserPreferencesKeys.IDLE_REBOOT] ?: false
++    }
++
++    suspend fun getIdleReboot(): Boolean = idleRebootFlow.first()
++
++    suspend fun setIdleReboot(value: Boolean) {
++        userPreferences.edit { it[UserPreferencesKeys.IDLE_REBOOT] = value }
++        if (value) {
++            IdleRebootWorker.schedule(appContext)
++        }
++    }
++
+     val streamUpdatesFlow: Flow<Boolean> = userPreferencesFlow.map { preferences ->
+         preferences[UserPreferencesKeys.STREAM_UPDATES] ?: true
+     }
+diff --git a/app/src/main/java/org/lineageos/updater/preferences/PreferencesScreen.kt b/app/src/main/java/org/lineageos/updater/preferences/PreferencesScreen.kt
+index a9611f5..70b03c2 100644
+--- a/app/src/main/java/org/lineageos/updater/preferences/PreferencesScreen.kt
++++ b/app/src/main/java/org/lineageos/updater/preferences/PreferencesScreen.kt
+@@ -71,6 +71,8 @@ private fun PreferencesContent(
+         false
+     )
+     val autoInstallSummary = stringResource(R.string.menu_auto_install_summary)
++    val idleReboot by repository.idleRebootFlow.collectAsStateWithLifecycle(false)
++    val idleRebootSummary = stringResource(R.string.menu_idle_reboot_summary)
+     val selectedAutoNetwork = remember(autoNetwork) {
+         object : IntState {
+             override val intValue = autoNetwork.ordinal
+@@ -172,6 +174,15 @@ private fun PreferencesContent(
+                     coroutineScope.launch { repository.setAutoRequiresCharging(value) }
+                 }
+             })
++
++            SwitchPreference(object : SwitchPreferenceModel {
++                override val title = stringResource(R.string.menu_idle_reboot)
++                override val summary = { idleRebootSummary }
++                override val checked = { idleReboot }
++                override val onCheckedChange: (Boolean) -> Unit = { value ->
++                    coroutineScope.launch { repository.setIdleReboot(value) }
++                }
++            })
+         }
+     }
+ 
+diff --git a/app/src/main/res/values/strings_hardened.xml b/app/src/main/res/values/strings_hardened.xml
+index 99c8280..00fe45c 100644
+--- a/app/src/main/res/values/strings_hardened.xml
++++ b/app/src/main/res/values/strings_hardened.xml
+@@ -16,4 +16,7 @@
+     <string name="auto_network_unmetered">Unmetered networks only</string>
+     <string name="menu_auto_install_battery_not_low">Only when the battery is not low</string>
+     <string name="menu_auto_install_requires_charging">Only while charging</string>
++
++    <string name="menu_idle_reboot">Reboot automatically when idle</string>
++    <string name="menu_idle_reboot_summary">After an update is installed, reboot into it once the device has been idle for a while</string>
+ </resources>

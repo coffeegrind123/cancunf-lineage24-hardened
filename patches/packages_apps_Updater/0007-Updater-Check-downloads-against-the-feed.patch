@@ -1,0 +1,172 @@
+From b3ba6c20a43c384e3407896904e87db75b8d31ae Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sat, 19 Dec 2026 11:20:28 +0000
+Subject: [PATCH 7/9] Updater: Check downloads against the feed
+
+A downloaded package was only checked with RecoverySystem.verifyPackage,
+which says it is signed with our OTA key, not that it is the package
+the feed offered: any older signed package served at the same URL
+passed. The feed's sha256 was read but never compared.
+
+After the signature check, compare the file's SHA-256 with the feed's
+and check its metadata as GrapheneOS's Updater does: an A/B package
+for this device, building the timestamp the feed lists, an incremental
+only from the running build, no downgrade or wipe flag. A mismatch
+fails verification and deletes the file.
+
+Streamed installs read no zip on the device; update_engine checks the
+payload's signature and timestamp there, and the feed itself is signed
+from the next change on.
+
+Change-Id: Ifd0a2fbc80fba866030ba0670f43622448c82c1b
+---
+ .../updater/controller/UpdaterController.java | 14 +++-
+ .../updater/util/OtaMetadataParser.kt         |  7 ++
+ .../lineageos/updater/util/PackageCheck.kt    | 74 +++++++++++++++++++
+ 3 files changed, 94 insertions(+), 1 deletion(-)
+ create mode 100644 app/src/main/java/org/lineageos/updater/util/PackageCheck.kt
+
+diff --git a/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java b/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java
+index 8a0317d..33df948 100644
+--- a/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java
++++ b/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java
+@@ -19,6 +19,7 @@ import org.lineageos.updater.data.source.local.UpdatesLocalDataSource;
+ import org.lineageos.updater.data.source.local.UpdatesDatabase;
+ import org.lineageos.updater.download.DownloadClient;
+ import org.lineageos.updater.misc.Utils;
++import org.lineageos.updater.util.PackageCheck;
+ 
+ import java.io.File;
+ import java.io.IOException;
+@@ -260,7 +261,7 @@ public class UpdaterController {
+             if (entry != null) {
+                 Update update = entry.mUpdate;
+                 File file = update.getFile();
+-                if (file.exists() && verifyPackage(file)) {
++                if (file.exists() && verifyPackage(file) && matchesFeed(update, file)) {
+                     file.setReadable(true, false);
+                     synchronized (entry) {
+                         entry.mUpdate = entry.mUpdate.withStatus(UpdateStatus.VERIFIED);
+@@ -299,6 +300,17 @@ public class UpdaterController {
+         }
+     }
+ 
++    private boolean matchesFeed(Update update, File file) {
++        String mismatch = PackageCheck.mismatch(update, file);
++        if (mismatch == null) {
++            return true;
++        }
++        Log.e(TAG, "Package does not match its feed entry: " + mismatch);
++        //noinspection ResultOfMethodCallIgnored
++        file.delete();
++        return false;
++    }
++
+     public void setUpdatesAvailableOnline(List<String> downloadIds, boolean purgeList) {
+         List<String> toRemove = new ArrayList<>();
+         for (DownloadEntry entry : mDownloads.values()) {
+diff --git a/app/src/main/java/org/lineageos/updater/util/OtaMetadataParser.kt b/app/src/main/java/org/lineageos/updater/util/OtaMetadataParser.kt
+index 6dd4f0d..ad86e4d 100644
+--- a/app/src/main/java/org/lineageos/updater/util/OtaMetadataParser.kt
++++ b/app/src/main/java/org/lineageos/updater/util/OtaMetadataParser.kt
+@@ -17,6 +17,10 @@ class OtaMetadataParser @Throws(IOException::class) constructor(file: File) {
+     val isABUpdate: Boolean
+     // precondition.build_incremental: set only in incremental packages.
+     val preBuildIncremental: String?
++    // precondition.device: the devices the package may be installed on
++    val preDevices: List<String>
++    val isDowngrade: Boolean
++    val isWipe: Boolean
+ 
+     init {
+         val metadata = ZipFile(file).use { readMetadata(it) }
+@@ -32,6 +36,9 @@ class OtaMetadataParser @Throws(IOException::class) constructor(file: File) {
+         securityPatchLevel = postcondition.securityPatchLevel
+         timestamp = postcondition.timestamp
+         preBuildIncremental = metadata.precondition?.buildIncremental?.takeIf { it.isNotEmpty() }
++        preDevices = metadata.precondition?.device?.toList().orEmpty()
++        isDowngrade = metadata.downgrade
++        isWipe = metadata.wipe
+     }
+ 
+     companion object {
+diff --git a/app/src/main/java/org/lineageos/updater/util/PackageCheck.kt b/app/src/main/java/org/lineageos/updater/util/PackageCheck.kt
+new file mode 100644
+index 0000000..06a8d1e
+--- /dev/null
++++ b/app/src/main/java/org/lineageos/updater/util/PackageCheck.kt
+@@ -0,0 +1,74 @@
++/*
++ * SPDX-FileCopyrightText: The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++
++package org.lineageos.updater.util
++
++import org.lineageos.updater.data.Update
++import org.lineageos.updater.deviceinfo.DeviceInfoUtils
++import java.io.File
++import java.io.IOException
++import java.security.MessageDigest
++
++/**
++ * Checks a downloaded package against the feed entry it was downloaded for, after
++ * RecoverySystem.verifyPackage has checked its signature. The signature only says the package is
++ * ours; this says it is the one the feed offered, for this device and build. GrapheneOS's Updater
++ * checks the same metadata. The stock Updater read the feed's sha256 but never compared it.
++ */
++object PackageCheck {
++    /** Why [file] doesn't match [update], or null when it does. */
++    @JvmStatic
++    fun mismatch(update: Update, file: File): String? {
++        val fromFeed = update.downloadId != Update.LOCAL_ID
++        if (fromFeed) {
++            val sha256 = sha256(file)
++            if (!sha256.equals(update.downloadId, ignoreCase = true)) {
++                return "SHA-256 is $sha256, the feed lists ${update.downloadId}"
++            }
++        }
++
++        val metadata = try {
++            OtaMetadataParser(file)
++        } catch (e: IOException) {
++            return "unreadable package metadata: ${e.message}"
++        }
++        if (DeviceInfoUtils.isABDevice && !metadata.isABUpdate) {
++            return "not an A/B package"
++        }
++        if (DeviceInfoUtils.device !in metadata.preDevices) {
++            return "package is for ${metadata.preDevices.joinToString()}, " +
++                    "this device is ${DeviceInfoUtils.device}"
++        }
++        if (fromFeed && metadata.timestamp != update.timestamp) {
++            return "package builds ${metadata.timestamp}, the feed lists ${update.timestamp}"
++        }
++        if (metadata.preBuildIncremental != null &&
++            metadata.preBuildIncremental != DeviceInfoUtils.buildVersionIncremental
++        ) {
++            return "incremental from build ${metadata.preBuildIncremental}, " +
++                    "this device runs ${DeviceInfoUtils.buildVersionIncremental}"
++        }
++        if (metadata.isDowngrade && !DeviceInfoUtils.isDowngradingAllowed) {
++            return "downgrade package"
++        }
++        if (metadata.isWipe) {
++            return "package wipes user data"
++        }
++        return null
++    }
++
++    private fun sha256(file: File): String {
++        val digest = MessageDigest.getInstance("SHA-256")
++        file.inputStream().use { input ->
++            val buffer = ByteArray(1 shl 20)
++            while (true) {
++                val n = input.read(buffer)
++                if (n < 0) break
++                digest.update(buffer, 0, n)
++            }
++        }
++        return digest.digest().joinToString("") { "%02x".format(it) }
++    }
++}

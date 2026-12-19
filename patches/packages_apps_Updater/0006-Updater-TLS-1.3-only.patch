@@ -1,0 +1,194 @@
+From a9448df1f0997bd006fd3a1d85525d882830ff96 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sat, 19 Dec 2026 11:19:35 +0000
+Subject: [PATCH 6/9] Updater: TLS 1.3 only
+
+Limit every connection the Updater makes to HTTPS with TLS 1.3, as
+GrapheneOS's Updater does: the feed fetch and the payload-properties
+range request (OkHttp, RESTRICTED_TLS with TLS 1.3, which also rules
+out cleartext) and the package downloader (HttpsURLConnection with a
+socket factory that enables only TLSv1.3, on the first connection and
+on every redirect it follows).
+
+Checked on 2026-12-19: raw.githubusercontent.com, github.com and
+release-assets.githubusercontent.com all serve TLS 1.3, and the
+release redirect answers a range request with 206 over it.
+update_engine fetches streamed payloads itself and is not covered.
+
+Change-Id: I49238d56f82f4fd91a483a76f0595b0d30a16bfe
+---
+ .../network/UpdatesNetworkDataSource.kt       |   2 +
+ .../download/HttpURLConnectionClient.java     |   4 +-
+ .../download/SingleRangeHttpFetcher.kt        |   1 +
+ .../org/lineageos/updater/download/Tls13.java | 108 ++++++++++++++++++
+ 4 files changed, 113 insertions(+), 2 deletions(-)
+ create mode 100644 app/src/main/java/org/lineageos/updater/download/Tls13.java
+
+diff --git a/app/src/main/java/org/lineageos/updater/data/source/network/UpdatesNetworkDataSource.kt b/app/src/main/java/org/lineageos/updater/data/source/network/UpdatesNetworkDataSource.kt
+index 2f1407f..4ab99eb 100644
+--- a/app/src/main/java/org/lineageos/updater/data/source/network/UpdatesNetworkDataSource.kt
++++ b/app/src/main/java/org/lineageos/updater/data/source/network/UpdatesNetworkDataSource.kt
+@@ -10,6 +10,7 @@ import okhttp3.OkHttpClient
+ import okhttp3.Request
+ import org.lineageos.updater.R
+ import org.lineageos.updater.deviceinfo.DeviceInfoUtils
++import org.lineageos.updater.download.Tls13
+ import java.io.IOException
+ import java.util.concurrent.TimeUnit
+ 
+@@ -31,6 +32,7 @@ class UpdatesNetworkDataSource(private val context: Context) {
+     private val client = OkHttpClient.Builder()
+         .callTimeout(10, TimeUnit.SECONDS)
+         .followRedirects(false)
++        .connectionSpecs(Tls13.CONNECTION_SPECS)
+         .build()
+ 
+     fun fetchUpdates(): List<NetworkUpdate> {
+diff --git a/app/src/main/java/org/lineageos/updater/download/HttpURLConnectionClient.java b/app/src/main/java/org/lineageos/updater/download/HttpURLConnectionClient.java
+index 70f4094..3a624a3 100644
+--- a/app/src/main/java/org/lineageos/updater/download/HttpURLConnectionClient.java
++++ b/app/src/main/java/org/lineageos/updater/download/HttpURLConnectionClient.java
+@@ -49,7 +49,7 @@ public class HttpURLConnectionClient implements DownloadClient {
+             DownloadClient.ProgressListener progressListener,
+             DownloadClient.DownloadCallback callback,
+             boolean useDuplicateLinks) throws IOException {
+-        mClient = (HttpURLConnection) new URL(url).openConnection();
++        mClient = Tls13.open(new URL(url));
+         mDestination = destination;
+         mProgressListener = progressListener;
+         mCallback = callback;
+@@ -192,7 +192,7 @@ public class HttpURLConnectionClient implements DownloadClient {
+         private void changeClientUrl(URL newUrl) throws IOException {
+             String range = mClient.getRequestProperty("Range");
+             mClient.disconnect();
+-            mClient = (HttpURLConnection) newUrl.openConnection();
++            mClient = Tls13.open(newUrl);
+             if (range != null) {
+                 mClient.setRequestProperty("Range", range);
+             }
+diff --git a/app/src/main/java/org/lineageos/updater/download/SingleRangeHttpFetcher.kt b/app/src/main/java/org/lineageos/updater/download/SingleRangeHttpFetcher.kt
+index 51d2481..2ecf1cb 100644
+--- a/app/src/main/java/org/lineageos/updater/download/SingleRangeHttpFetcher.kt
++++ b/app/src/main/java/org/lineageos/updater/download/SingleRangeHttpFetcher.kt
+@@ -16,6 +16,7 @@ class SingleRangeHttpFetcher(private val url: String) {
+ 
+     private val client = OkHttpClient.Builder()
+         .callTimeout(10, TimeUnit.SECONDS)
++        .connectionSpecs(Tls13.CONNECTION_SPECS)
+         .build()
+ 
+     @Throws(IOException::class)
+diff --git a/app/src/main/java/org/lineageos/updater/download/Tls13.java b/app/src/main/java/org/lineageos/updater/download/Tls13.java
+new file mode 100644
+index 0000000..d2e248c
+--- /dev/null
++++ b/app/src/main/java/org/lineageos/updater/download/Tls13.java
+@@ -0,0 +1,108 @@
++/*
++ * SPDX-FileCopyrightText: The LineageOS Project
++ * SPDX-License-Identifier: Apache-2.0
++ */
++package org.lineageos.updater.download;
++
++import java.io.IOException;
++import java.net.HttpURLConnection;
++import java.net.InetAddress;
++import java.net.Socket;
++import java.net.URL;
++import java.util.List;
++
++import javax.net.ssl.HttpsURLConnection;
++import javax.net.ssl.SSLSocket;
++import javax.net.ssl.SSLSocketFactory;
++
++import okhttp3.ConnectionSpec;
++import okhttp3.TlsVersion;
++
++/**
++ * HTTPS with TLS 1.3 only, for every connection the Updater makes (GrapheneOS's Updater does the
++ * same). Every host on the update path serves TLS 1.3: raw.githubusercontent.com for the feed,
++ * github.com and release-assets.githubusercontent.com for the packages, range requests included.
++ * update_engine fetches streamed payloads with its own client and is not covered.
++ */
++public final class Tls13 {
++    private static final String[] PROTOCOLS = {"TLSv1.3"};
++
++    /** For OkHttp clients; it also rules out cleartext. */
++    public static final List<ConnectionSpec> CONNECTION_SPECS = List.of(
++            new ConnectionSpec.Builder(ConnectionSpec.RESTRICTED_TLS)
++                    .tlsVersions(TlsVersion.TLS_1_3)
++                    .build());
++
++    private static final SSLSocketFactory SOCKET_FACTORY = new SocketFactory(
++            HttpsURLConnection.getDefaultSSLSocketFactory());
++
++    private Tls13() {}
++
++    /** Opens an HTTPS connection limited to TLS 1.3; anything else is refused. */
++    public static HttpURLConnection open(URL url) throws IOException {
++        if (!"https".equals(url.getProtocol())) {
++            throw new IOException("Only HTTPS is allowed: " + url);
++        }
++        HttpsURLConnection connection = (HttpsURLConnection) url.openConnection();
++        connection.setSSLSocketFactory(SOCKET_FACTORY);
++        return connection;
++    }
++
++    private static final class SocketFactory extends SSLSocketFactory {
++        private final SSLSocketFactory mDelegate;
++
++        SocketFactory(SSLSocketFactory delegate) {
++            mDelegate = delegate;
++        }
++
++        private static Socket restrict(Socket socket) {
++            if (socket instanceof SSLSocket) {
++                ((SSLSocket) socket).setEnabledProtocols(PROTOCOLS);
++            }
++            return socket;
++        }
++
++        @Override
++        public String[] getDefaultCipherSuites() {
++            return mDelegate.getDefaultCipherSuites();
++        }
++
++        @Override
++        public String[] getSupportedCipherSuites() {
++            return mDelegate.getSupportedCipherSuites();
++        }
++
++        @Override
++        public Socket createSocket() throws IOException {
++            return restrict(mDelegate.createSocket());
++        }
++
++        @Override
++        public Socket createSocket(Socket s, String host, int port, boolean autoClose)
++                throws IOException {
++            return restrict(mDelegate.createSocket(s, host, port, autoClose));
++        }
++
++        @Override
++        public Socket createSocket(String host, int port) throws IOException {
++            return restrict(mDelegate.createSocket(host, port));
++        }
++
++        @Override
++        public Socket createSocket(String host, int port, InetAddress localHost, int localPort)
++                throws IOException {
++            return restrict(mDelegate.createSocket(host, port, localHost, localPort));
++        }
++
++        @Override
++        public Socket createSocket(InetAddress host, int port) throws IOException {
++            return restrict(mDelegate.createSocket(host, port));
++        }
++
++        @Override
++        public Socket createSocket(InetAddress address, int port, InetAddress localAddress,
++                int localPort) throws IOException {
++            return restrict(mDelegate.createSocket(address, port, localAddress, localPort));
++        }
++    }
++}
