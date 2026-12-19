@@ -1,4 +1,4 @@
-From a96ea31e3885b2c9e633895ea24cbb6c1ee8cbfa Mon Sep 17 00:00:00 2001
+From 7fa6566d792a783e41719c8357a54d2809fcb6a0 Mon Sep 17 00:00:00 2001
 From: lineage-build <build@localhost>
 Date: Sat, 19 Dec 2026 10:43:27 +0000
 Subject: [PATCH] LineageParts: use our logo
@@ -16,7 +16,7 @@ Change-Id: I0322bb17a157a318bca590f1bb50f1df94c12a8f
 
 diff --git a/res/drawable-night/logo_lineage.xml b/res/drawable-night/logo_lineage.xml
 new file mode 100644
-index 0000000..f3a14ad
+index 0000000..16b18db
 --- /dev/null
 +++ b/res/drawable-night/logo_lineage.xml
 @@ -0,0 +1,27 @@
@@ -31,12 +31,12 @@ index 0000000..f3a14ad
 +    android:viewportWidth="230.74"
 +    android:viewportHeight="115.37">
 +  <group android:translateX="-4.63" android:translateY="-64.31">
-+    <path android:pathData="M93,120a27,27 0 1,0 54,0a27,27 0 1,0 -54,0" android:strokeColor="#e6e6e6" android:strokeWidth="9"/>
-+    <path android:pathData="M108,120a12,12 0 1,0 24,0a12,12 0 1,0 -24,0z" android:fillColor="#e6e6e6"/>
-+    <path android:pathData="M48.5,126a9.5,9.5 0 1,0 19,0a9.5,9.5 0 1,0 -19,0" android:strokeColor="#e6e6e6" android:strokeWidth="7"/>
-+    <path android:pathData="M172.5,126a9.5,9.5 0 1,0 19,0a9.5,9.5 0 1,0 -19,0" android:strokeColor="#e6e6e6" android:strokeWidth="7"/>
-+    <path android:pathData="M73.67,120.82Q79.43,118.25 85.19,116.32" android:strokeColor="#e6e6e6" android:strokeWidth="7" android:strokeLineCap="round"/>
-+    <path android:pathData="M154.81,116.32Q160.57,118.25 166.33,120.82" android:strokeColor="#e6e6e6" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M93,120a27,27 0 1,0 54,0a27,27 0 1,0 -54,0" android:strokeColor="#3fb6ba" android:strokeWidth="9"/>
++    <path android:pathData="M108,120a12,12 0 1,0 24,0a12,12 0 1,0 -24,0z" android:fillColor="#3fb6ba"/>
++    <path android:pathData="M48.5,126a9.5,9.5 0 1,0 19,0a9.5,9.5 0 1,0 -19,0" android:strokeColor="#3fb6ba" android:strokeWidth="7"/>
++    <path android:pathData="M172.5,126a9.5,9.5 0 1,0 19,0a9.5,9.5 0 1,0 -19,0" android:strokeColor="#3fb6ba" android:strokeWidth="7"/>
++    <path android:pathData="M73.67,120.82Q79.43,118.25 85.19,116.32" android:strokeColor="#3fb6ba" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M154.81,116.32Q160.57,118.25 166.33,120.82" android:strokeColor="#3fb6ba" android:strokeWidth="7" android:strokeLineCap="round"/>
 +    <path android:pathData="M43.71,134.25L34.62,139.5" android:strokeColor="#e6e6e6" android:strokeWidth="7" android:strokeLineCap="round"/>
 +    <path android:pathData="M16.86,146a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" android:strokeColor="#e6e6e6" android:strokeWidth="6"/>
 +    <path android:pathData="M43.71,117.75L34.62,112.5" android:strokeColor="#e6e6e6" android:strokeWidth="7" android:strokeLineCap="round"/>

@@ -7,7 +7,7 @@
   </picture>
 </p>
 
-The mark joins the two projects this build comes from. LineageOS's motif (a centre ring with a dot, and two side rings joined by an arch) gets two more bonds on each side ring. Each side ring then reads as a carbon atom with three bonds, as in GrapheneOS's graphene lattice. On light backgrounds the LineageOS part is teal `#167c80` (LineageOS's accent) and the bonds are ink `#1a1a1a`. On dark backgrounds the whole mark is light grey `#e6e6e6`.
+The mark joins the two projects this build comes from. LineageOS's motif (a centre ring with a dot, and two side rings joined by an arch) gets two more bonds on each side ring. Each side ring then reads as a carbon atom with three bonds, as in GrapheneOS's graphene lattice. On light backgrounds the LineageOS part is teal `#167c80` (LineageOS's accent) and the bonds are ink `#1a1a1a`. On dark backgrounds the LineageOS part is a lighter teal `#3fb6ba` and the bonds are light grey `#e6e6e6`; the boot animation and recovery, which are always black, use the light grey alone, as LineageOS's do.
 
 Both source marks are their projects' trademarks; this mark only refers to them.
 

@@ -10,7 +10,9 @@ SVGs, Android vector drawables and raster renders cannot drift apart.
     python3 gen_logo.py            writes the SVG and vector drawable set here
 
 Colours: on light backgrounds the Lineage part is teal and the bonds are ink;
-on dark backgrounds the whole mark is one light grey.
+on dark backgrounds the Lineage part is a lighter teal and the bonds are light
+grey. Screens that are always black (boot animation, recovery) use the light
+grey alone, as LineageOS's do.
 """
 import math
 import os
@@ -18,6 +20,7 @@ import os
 TEAL = "#167c80"
 INK = "#1a1a1a"
 LIGHT = "#e6e6e6"
+TEAL_DARK = "#3fb6ba"  # TEAL lightened for contrast on dark backgrounds
 
 CENTRE = (120.0, 120.0)
 SIDE_DX, SIDE_DY = 62.0, 6.0
@@ -145,7 +148,7 @@ def svg_auto(view, title="logo"):
     body = ('<g class="e">' + "".join(svg_shape(s, "currentColor") for s in eye) + '</g>'
             '<g class="b">' + "".join(svg_shape(s, "currentColor") for s in bonds) + '</g>')
     style = (f'<style>.e{{color:{TEAL}}}.b{{color:{INK}}}'
-             f'@media (prefers-color-scheme:dark){{.e,.b{{color:{LIGHT}}}}}</style>')
+             f'@media (prefers-color-scheme:dark){{.e{{color:{TEAL_DARK}}}.b{{color:{LIGHT}}}}}</style>')
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="{n(x0)} {n(y0)} {n(x1 - x0)} {n(y1 - y0)}">'
             f'<title>{title}</title>{style}{body}</svg>\n')
 
@@ -196,11 +199,11 @@ if __name__ == "__main__":
     here = os.path.dirname(os.path.abspath(__file__))
     out = {
         "logo-light.svg": svg(TEAL, INK, WIDE),
-        "logo-dark.svg": svg(LIGHT, LIGHT, WIDE),
+        "logo-dark.svg": svg(TEAL_DARK, LIGHT, WIDE),
         "logo-mono.svg": svg(INK, INK, WIDE),
         "logo.svg": svg_auto(WIDE),
         "icon-light.svg": svg(TEAL, INK, SQUARE),
-        "icon-dark.svg": svg(LIGHT, LIGHT, SQUARE),
+        "icon-dark.svg": svg(TEAL_DARK, LIGHT, SQUARE),
     }
     for name, text in out.items():
         with open(os.path.join(here, name), "w") as fh:

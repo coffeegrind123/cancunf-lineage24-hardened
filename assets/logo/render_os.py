@@ -401,16 +401,16 @@ def main(out, src):
     v = view_for_aspect(2.0)
     lp = f"{out}/LineageParts/res"
     write(f"{lp}/drawable/logo_lineage.xml", G.vector(G.TEAL, G.INK, v, 512, 256, HEADER))
-    write(f"{lp}/drawable-night/logo_lineage.xml", G.vector(G.LIGHT, G.LIGHT, v, 512, 256, HEADER))
+    write(f"{lp}/drawable-night/logo_lineage.xml", G.vector(G.TEAL_DARK, G.LIGHT, v, 512, 256, HEADER))
     write(f"{lp}/drawable-nodpi/platlogo_lineage.xml", platlogo(G.TEAL, G.INK))
 
     # SetupWizard: 512x260 like the old logo.xml and Lottie canvas
     v = view_for_aspect(512 / 260)
     sw = f"{out}/SetupWizard/app/src/main/res"
     write(f"{sw}/drawable/logo.xml", G.vector(G.TEAL, G.INK, v, 512, 260, HEADER))
-    write(f"{sw}/drawable-night/logo.xml", G.vector(G.LIGHT, G.LIGHT, v, 512, 260, HEADER))
+    write(f"{sw}/drawable-night/logo.xml", G.vector(G.TEAL_DARK, G.LIGHT, v, 512, 260, HEADER))
     write(f"{sw}/raw/lottie_welcome.json", lottie(G.TEAL, G.INK))
-    write(f"{sw}/raw-night/lottie_welcome.json", lottie(G.LIGHT, G.LIGHT))
+    write(f"{sw}/raw-night/lottie_welcome.json", lottie(G.TEAL_DARK, G.LIGHT))
 
 
 if __name__ == "__main__":
