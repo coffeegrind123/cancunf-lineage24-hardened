@@ -1,4 +1,4 @@
-From 24aeeecd6b73e5d7ab067fece3b2dacd848efb89 Mon Sep 17 00:00:00 2001
+From b2fcf8f680cf8d327ab933d5668f861e25189822 Mon Sep 17 00:00:00 2001
 From: lineage-build <build@localhost>
 Date: Sat, 19 Dec 2026 11:18:07 +0000
 Subject: [PATCH 4/9] Updater: Keep the reboot prompt, reboot when idle
@@ -199,7 +199,7 @@ index f350cb4..d803055 100644
          preferences[UserPreferencesKeys.STREAM_UPDATES] ?: true
      }
 diff --git a/app/src/main/java/org/lineageos/updater/preferences/PreferencesScreen.kt b/app/src/main/java/org/lineageos/updater/preferences/PreferencesScreen.kt
-index a9611f5..70b03c2 100644
+index 236b7e9..7c29829 100644
 --- a/app/src/main/java/org/lineageos/updater/preferences/PreferencesScreen.kt
 +++ b/app/src/main/java/org/lineageos/updater/preferences/PreferencesScreen.kt
 @@ -71,6 +71,8 @@ private fun PreferencesContent(
@@ -211,7 +211,7 @@ index a9611f5..70b03c2 100644
      val selectedAutoNetwork = remember(autoNetwork) {
          object : IntState {
              override val intValue = autoNetwork.ordinal
-@@ -172,6 +174,15 @@ private fun PreferencesContent(
+@@ -176,6 +178,15 @@ private fun PreferencesContent(
                      coroutineScope.launch { repository.setAutoRequiresCharging(value) }
                  }
              })

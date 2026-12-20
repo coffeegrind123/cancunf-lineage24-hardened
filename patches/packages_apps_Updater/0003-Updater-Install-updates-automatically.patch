@@ -1,4 +1,4 @@
-From 10400ddf1179b6125932e3539c3d2c218f11e7ff Mon Sep 17 00:00:00 2001
+From 82ebab72f598b1f310746a226dbebc9fb84a1772 Mon Sep 17 00:00:00 2001
 From: lineage-build <build@localhost>
 Date: Sat, 19 Dec 2026 11:17:21 +0000
 Subject: [PATCH 3/9] Updater: Install updates automatically
@@ -32,12 +32,12 @@ Change-Id: I9e13fa407c95eb4b2888b4b549b8b2be8e1f42ca
  .../lineageos/updater/data/CheckInterval.kt   |  5 +-
  .../updater/data/UpdatesRepository.kt         |  2 +
  .../updater/data/UserPreferencesRepository.kt | 51 +++++++++++++
- .../updater/preferences/PreferencesScreen.kt  | 62 ++++++++++++++++
+ .../updater/preferences/PreferencesScreen.kt  | 66 +++++++++++++++++
  .../updater/updatescheck/AutoInstaller.kt     | 71 +++++++++++++++++++
  .../updatescheck/UpdatesCheckWorker.kt        | 24 ++++++-
  app/src/main/res/values/strings_hardened.xml  | 19 +++++
  app/sysconfig_org.lineageos.updater.xml       | 10 +++
- 11 files changed, 281 insertions(+), 3 deletions(-)
+ 11 files changed, 285 insertions(+), 3 deletions(-)
  create mode 100644 app/src/main/java/org/lineageos/updater/data/AutoNetwork.kt
  create mode 100644 app/src/main/java/org/lineageos/updater/updatescheck/AutoInstaller.kt
  create mode 100644 app/src/main/res/values/strings_hardened.xml
@@ -221,7 +221,7 @@ index d4b71ba..f350cb4 100644
          preferences[UserPreferencesKeys.STREAM_UPDATES] ?: true
      }
 diff --git a/app/src/main/java/org/lineageos/updater/preferences/PreferencesScreen.kt b/app/src/main/java/org/lineageos/updater/preferences/PreferencesScreen.kt
-index 4f3a2a4..a9611f5 100644
+index 4f3a2a4..236b7e9 100644
 --- a/app/src/main/java/org/lineageos/updater/preferences/PreferencesScreen.kt
 +++ b/app/src/main/java/org/lineageos/updater/preferences/PreferencesScreen.kt
 @@ -25,6 +25,7 @@ import com.android.settingslib.spa.widget.ui.Category
@@ -232,7 +232,7 @@ index 4f3a2a4..a9611f5 100644
  import org.lineageos.updater.data.CheckInterval
  import org.lineageos.updater.data.UserPreferencesRepository
  import org.lineageos.updater.deviceinfo.DeviceInfoUtils
-@@ -63,6 +64,18 @@ private fun PreferencesContent(
+@@ -63,6 +64,24 @@ private fun PreferencesContent(
          true
      )
      val periodicCheckEnabled by repository.periodicCheckEnabledFlow.collectAsStateWithLifecycle(true)
@@ -248,10 +248,16 @@ index 4f3a2a4..a9611f5 100644
 +            override val intValue = autoNetwork.ordinal
 +        }
 +    }
++    // Built here, not inside the ListPreferenceModel object below: a composable
++    // call in a lambda inside an anonymous object initializer crashes the
++    // Compose compiler in this tree ("IR lowering failed ... Unexpected scope type").
++    val autoNetworkOptions = AutoNetwork.entries.map {
++        ListPreferenceOption(id = it.ordinal, text = stringResource(it.titleResId))
++    }
      var recoveryUpdateEnabled by remember { mutableStateOf(repository.getRecoveryUpdateEnabled()) }
  
      val autoUpdatesCheckSummary = stringResource(R.string.menu_auto_updates_check_summary)
-@@ -92,6 +105,10 @@ private fun PreferencesContent(
+@@ -92,6 +111,10 @@ private fun PreferencesContent(
              override val title = stringResource(R.string.menu_auto_updates_check_interval)
              override val enabled = { periodicCheckEnabled }
              override val options = listOf(
@@ -262,7 +268,7 @@ index 4f3a2a4..a9611f5 100644
                  ListPreferenceOption(
                      id = CheckInterval.DAILY.ordinal,
                      text = stringResource(R.string.time_unit_day),
-@@ -113,6 +130,51 @@ private fun PreferencesContent(
+@@ -113,6 +136,49 @@ private fun PreferencesContent(
          })
      }
  
@@ -281,9 +287,7 @@ index 4f3a2a4..a9611f5 100644
 +            ListPreference(object : ListPreferenceModel {
 +                override val title = stringResource(R.string.menu_auto_install_network)
 +                override val enabled = { periodicCheckEnabled && autoInstall }
-+                override val options = AutoNetwork.entries.map {
-+                    ListPreferenceOption(id = it.ordinal, text = stringResource(it.titleResId))
-+                }
++                override val options = autoNetworkOptions
 +                override val selectedId = selectedAutoNetwork
 +                override val onIdSelected: (Int) -> Unit = { id ->
 +                    val network = AutoNetwork.entries.getOrElse(id) { AutoNetwork.default }
