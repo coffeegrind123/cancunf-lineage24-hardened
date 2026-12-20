@@ -1,0 +1,122 @@
+From 711a8dd160421d3c1250c074b5cdb31e35586e90 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sun, 20 Dec 2026 11:40:22 +0000
+Subject: [PATCH] AppSetup: Use our own launcher icon
+
+An adaptive icon: the logo above an install arrow on the logo teal,
+with a monochrome layer for themed icons. Rendered by the hardened
+repo assets/logo/render_os.py.
+---
+ apps/AppSetup/AndroidManifest.xml             |  2 +-
+ .../res/drawable/ic_launcher_foreground.xml   | 26 +++++++++++++++++++
+ .../res/drawable/ic_launcher_monochrome.xml   | 26 +++++++++++++++++++
+ .../res/mipmap-anydpi/ic_launcher.xml         |  6 +++++
+ .../res/values/ic_launcher_background.xml     |  4 +++
+ 5 files changed, 63 insertions(+), 1 deletion(-)
+ create mode 100644 apps/AppSetup/res/drawable/ic_launcher_foreground.xml
+ create mode 100644 apps/AppSetup/res/drawable/ic_launcher_monochrome.xml
+ create mode 100644 apps/AppSetup/res/mipmap-anydpi/ic_launcher.xml
+ create mode 100644 apps/AppSetup/res/values/ic_launcher_background.xml
+
+diff --git a/apps/AppSetup/AndroidManifest.xml b/apps/AppSetup/AndroidManifest.xml
+index a28f1d4..9d53eb4 100644
+--- a/apps/AppSetup/AndroidManifest.xml
++++ b/apps/AppSetup/AndroidManifest.xml
+@@ -13,7 +13,7 @@
+ 
+     <application
+         android:label="@string/app_name"
+-        android:icon="@android:drawable/stat_sys_download_done"
++        android:icon="@mipmap/ic_launcher"
+         android:allowBackup="false"
+         android:usesCleartextTraffic="false">
+ 
+diff --git a/apps/AppSetup/res/drawable/ic_launcher_foreground.xml b/apps/AppSetup/res/drawable/ic_launcher_foreground.xml
+new file mode 100644
+index 0000000..8679182
+--- /dev/null
++++ b/apps/AppSetup/res/drawable/ic_launcher_foreground.xml
+@@ -0,0 +1,26 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="108dp"
++    android:height="108dp"
++    android:viewportWidth="108"
++    android:viewportHeight="108">
++  <group android:translateX="23.4746" android:translateY="14.9658" android:scaleX="0.254379" android:scaleY="0.254379">
++    <path android:pathData="M93,120a27,27 0 1,0 54,0a27,27 0 1,0 -54,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="9"/>
++    <path android:pathData="M108,120a12,12 0 1,0 24,0a12,12 0 1,0 -24,0z" android:fillColor="#FFFFFFFF"/>
++    <path android:pathData="M48.5,126a9.5,9.5 0 1,0 19,0a9.5,9.5 0 1,0 -19,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="7"/>
++    <path android:pathData="M172.5,126a9.5,9.5 0 1,0 19,0a9.5,9.5 0 1,0 -19,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="7"/>
++    <path android:pathData="M73.67,120.82Q79.43,118.25 85.19,116.32" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M154.81,116.32Q160.57,118.25 166.33,120.82" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M43.71,134.25L34.62,139.5" android:strokeColor="#FFCDEBEC" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M16.86,146a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" android:strokeColor="#FFCDEBEC" android:strokeWidth="6"/>
++    <path android:pathData="M43.71,117.75L34.62,112.5" android:strokeColor="#FFCDEBEC" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M16.86,106a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" android:strokeColor="#FFCDEBEC" android:strokeWidth="6"/>
++    <path android:pathData="M196.29,134.25L205.38,139.5" android:strokeColor="#FFCDEBEC" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M210.14,146a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" android:strokeColor="#FFCDEBEC" android:strokeWidth="6"/>
++    <path android:pathData="M196.29,117.75L205.38,112.5" android:strokeColor="#FFCDEBEC" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M210.14,106a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" android:strokeColor="#FFCDEBEC" android:strokeWidth="6"/>
++  </group>
++  <path android:pathData="M54,60L54,73" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round"/>
++  <path android:pathData="M48.0,67.0L54,73L60.0,67.0" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round"/>
++  <path android:pathData="M44,79L64,79" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round"/>
++</vector>
+diff --git a/apps/AppSetup/res/drawable/ic_launcher_monochrome.xml b/apps/AppSetup/res/drawable/ic_launcher_monochrome.xml
+new file mode 100644
+index 0000000..975237e
+--- /dev/null
++++ b/apps/AppSetup/res/drawable/ic_launcher_monochrome.xml
+@@ -0,0 +1,26 @@
++<?xml version="1.0" encoding="utf-8"?>
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="108dp"
++    android:height="108dp"
++    android:viewportWidth="108"
++    android:viewportHeight="108">
++  <group android:translateX="23.4746" android:translateY="14.9658" android:scaleX="0.254379" android:scaleY="0.254379">
++    <path android:pathData="M93,120a27,27 0 1,0 54,0a27,27 0 1,0 -54,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="9"/>
++    <path android:pathData="M108,120a12,12 0 1,0 24,0a12,12 0 1,0 -24,0z" android:fillColor="#FFFFFFFF"/>
++    <path android:pathData="M48.5,126a9.5,9.5 0 1,0 19,0a9.5,9.5 0 1,0 -19,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="7"/>
++    <path android:pathData="M172.5,126a9.5,9.5 0 1,0 19,0a9.5,9.5 0 1,0 -19,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="7"/>
++    <path android:pathData="M73.67,120.82Q79.43,118.25 85.19,116.32" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M154.81,116.32Q160.57,118.25 166.33,120.82" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M43.71,134.25L34.62,139.5" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M16.86,146a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="6"/>
++    <path android:pathData="M43.71,117.75L34.62,112.5" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M16.86,106a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="6"/>
++    <path android:pathData="M196.29,134.25L205.38,139.5" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M210.14,146a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="6"/>
++    <path android:pathData="M196.29,117.75L205.38,112.5" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M210.14,106a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="6"/>
++  </group>
++  <path android:pathData="M54,60L54,73" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round"/>
++  <path android:pathData="M48.0,67.0L54,73L60.0,67.0" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round"/>
++  <path android:pathData="M44,79L64,79" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.6" android:strokeLineCap="round" android:strokeLineJoin="round"/>
++</vector>
+diff --git a/apps/AppSetup/res/mipmap-anydpi/ic_launcher.xml b/apps/AppSetup/res/mipmap-anydpi/ic_launcher.xml
+new file mode 100644
+index 0000000..c78bee3
+--- /dev/null
++++ b/apps/AppSetup/res/mipmap-anydpi/ic_launcher.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
++    <background android:drawable="@color/ic_launcher_background" />
++    <foreground android:drawable="@drawable/ic_launcher_foreground" />
++    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />
++</adaptive-icon>
+diff --git a/apps/AppSetup/res/values/ic_launcher_background.xml b/apps/AppSetup/res/values/ic_launcher_background.xml
+new file mode 100644
+index 0000000..602bf95
+--- /dev/null
++++ b/apps/AppSetup/res/values/ic_launcher_background.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <color name="ic_launcher_background">#167c80</color>
++</resources>
+-- 
+2.43.0
+

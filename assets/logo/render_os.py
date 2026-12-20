@@ -11,6 +11,8 @@ OUT_DIR receives a tree laid out like the source projects:
     LineageParts/res/drawable{,-night}/logo_lineage.xml, drawable-nodpi/platlogo_lineage.xml
     SetupWizard/app/src/main/res/drawable{,-night}/logo.xml, raw{,-night}/lottie_welcome.json
     Updater/app/src/main/res/drawable/lineage_mark_tight.xml (one colour; the app tints it)
+    AppSetup/res/{mipmap-anydpi,drawable,values}/: AppSetup's adaptive launcher icon
+    AppSetup-preview.png: that icon as a round launcher shows it
 
 Geometry and colours come from gen_logo.py. Raster work is drawn at 4x and
 downsampled, so edges match an SVG render.
@@ -375,12 +377,101 @@ def _tr():
             "s": {"a": 0, "k": [100, 100]}, "r": {"a": 0, "k": 0}, "o": {"a": 0, "k": 100}}
 
 
+# ---- AppSetup launcher icon -----------------------------------------------------
+
+# Adaptive icon layers are 108x108 dp; launchers mask them to a shape that always
+# contains the centre circle of radius 33 (the safe zone). The mark sits above an
+# install arrow, both inside that circle.
+ICON = 108.0
+ICON_MARK_W = 54.0
+ICON_MARK_CY = 46.0
+ICON_ARROW = ((54, 60), (54, 73))      # shaft, top to tip
+ICON_HEAD = 6.0                        # chevron arm, dx and dy
+ICON_TRAY = ((44, 79), (64, 79))
+ICON_STROKE = 2.6
+ICON_EYE = "#FFFFFFFF"
+ICON_BONDS = "#FFCDEBEC"               # the bonds a light teal on the teal tile
+
+
+def icon_mark_transform():
+    x0, y0, x1, y1 = G.bbox()
+    k = ICON_MARK_W / (x1 - x0)
+    return k, ICON / 2 - (x0 + x1) / 2 * k, ICON_MARK_CY - (y0 + y1) / 2 * k
+
+
+def icon_arrow_paths():
+    (sx, sy), (tx, ty) = ICON_ARROW
+    (ax, ay), (bx, by) = ICON_TRAY
+    h = ICON_HEAD
+    return [f"M{sx},{sy}L{tx},{ty}", f"M{tx - h},{ty - h}L{tx},{ty}L{tx + h},{ty - h}", f"M{ax},{ay}L{bx},{by}"]
+
+
+def appsetup_foreground(eye_col, bond_col, arrow_col):
+    k, tx, ty = icon_mark_transform()
+    eye, bonds = G.model()
+    paths = "".join(G.vd_path(s, eye_col) for s in eye) + "".join(G.vd_path(s, bond_col) for s in bonds)
+    arrow = "".join(f'  <path android:pathData="{d}" android:strokeColor="{arrow_col}" '
+                    f'android:strokeWidth="{ICON_STROKE}" android:strokeLineCap="round" '
+                    f'android:strokeLineJoin="round"/>\n' for d in icon_arrow_paths())
+    return ('<?xml version="1.0" encoding="utf-8"?>\n'
+            '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
+            '    android:width="108dp"\n    android:height="108dp"\n'
+            '    android:viewportWidth="108"\n    android:viewportHeight="108">\n'
+            f'  <group android:translateX="{tx:.4f}" android:translateY="{ty:.4f}" '
+            f'android:scaleX="{k:.6f}" android:scaleY="{k:.6f}">\n' + paths + '  </group>\n'
+            + arrow + '</vector>\n')
+
+
+def appsetup_preview(path, size=432):
+    """PNG of the icon as a launcher shows it (circle mask), to check by eye."""
+    ss = size * SS / ICON
+    im = Image.new("RGBA", (size * SS, size * SS), (0, 0, 0, 0))
+    d = ImageDraw.Draw(im)
+    d.ellipse((0, 0, size * SS, size * SS), fill=rgb(G.TEAL))
+    cv = Canvas(size, size)
+    cv.im, cv.d = im, d
+    cv.place(ICON / 2 * size / ICON, ICON_MARK_CY * size / ICON, ICON_MARK_W * size / ICON)
+    eye, bonds = G.model()
+    for s in eye:
+        cv.shape(s, rgb(ICON_EYE[3:]))
+    for s in bonds:
+        cv.shape(s, rgb(ICON_BONDS[3:]))
+    w = round(ICON_STROKE * ss)
+    (sx, sy), (tx, ty) = ICON_ARROW
+    h = ICON_HEAD
+    for line in (((sx, sy), (tx, ty)), ((tx - h, ty - h), (tx, ty), (tx + h, ty - h)), ICON_TRAY):
+        pts = [(x * ss, y * ss) for x, y in line]
+        d.line(pts, fill=(255, 255, 255, 255), width=w, joint="curve")
+        for x, y in pts:
+            d.ellipse((x - w / 2, y - w / 2, x + w / 2, y + w / 2), fill=(255, 255, 255, 255))
+    im.resize((size, size), Image.LANCZOS).save(path)
+
+
 # ---- main ---------------------------------------------------------------------
 
 def write(path, text):
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w") as fh:
         fh.write(text)
+
+
+def appsetup(out):
+    """AppSetup (device tree, apps/AppSetup): adaptive launcher icon with a
+    monochrome layer for themed icons."""
+    ap = f"{out}/AppSetup/res"
+    write(f"{ap}/mipmap-anydpi/ic_launcher.xml",
+          '<?xml version="1.0" encoding="utf-8"?>\n'
+          '<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">\n'
+          '    <background android:drawable="@color/ic_launcher_background" />\n'
+          '    <foreground android:drawable="@drawable/ic_launcher_foreground" />\n'
+          '    <monochrome android:drawable="@drawable/ic_launcher_monochrome" />\n'
+          '</adaptive-icon>\n')
+    write(f"{ap}/values/ic_launcher_background.xml",
+          '<?xml version="1.0" encoding="utf-8"?>\n<resources>\n'
+          f'    <color name="ic_launcher_background">{G.TEAL}</color>\n</resources>\n')
+    write(f"{ap}/drawable/ic_launcher_foreground.xml", appsetup_foreground(ICON_EYE, ICON_BONDS, ICON_EYE))
+    write(f"{ap}/drawable/ic_launcher_monochrome.xml", appsetup_foreground("#FFFFFFFF", "#FFFFFFFF", "#FFFFFFFF"))
+    appsetup_preview(f"{out}/AppSetup-preview.png")
 
 
 def main(out, src):
@@ -419,6 +510,8 @@ def main(out, src):
     up = f"{out}/Updater/app/src/main/res"
     write(f"{up}/drawable/lineage_mark_tight.xml",
           G.vector("#FFFFFFFF", "#FFFFFFFF", v, 300, 300 * (v[3] - v[1]) / (v[2] - v[0]), HEADER))
+
+    appsetup(out)
 
 
 if __name__ == "__main__":
