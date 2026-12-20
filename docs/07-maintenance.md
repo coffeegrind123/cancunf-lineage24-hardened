@@ -155,7 +155,7 @@ Incremental install, measured on build `1794738550` over `1794730100` (2026-11-1
 
 **Hosting limits.** GitHub release files must be under 2 GiB. The full OTA is 1.68 GB; growth from GmsCompat, Pixel assets and preloads (phases 2, 7, 10) could cross it, so check every release. The fastboot images zip (2.37 GB) is only needed for a first install and isn't published.
 
-**GrapheneOS's Updater features, ported into the LineageOS Updater (build 68 on; not yet proven on the phone).** Compared on 2026-12-19 ([GrapheneOS/platform_packages_apps_Updater](https://github.com/GrapheneOS/platform_packages_apps_Updater), branch `17`): replacing the app would lose streaming (its updates are downloaded whole; streaming only runs under a test property), local import, history and pause/resume, and its SELinux domain collides with LineageOS's `updater_app`. So its behaviour is ported instead, as Updater patches 0002-0009:
+**GrapheneOS's Updater features, ported into the LineageOS Updater (build 68 on; the feed checks and TLS proven on the phone, see below).** Compared on 2026-12-19 ([GrapheneOS/platform_packages_apps_Updater](https://github.com/GrapheneOS/platform_packages_apps_Updater), branch `17`): replacing the app would lose streaming (its updates are downloaded whole; streaming only runs under a test property), local import, history and pause/resume, and its SELinux domain collides with LineageOS's `updater_app`. So its behaviour is ported instead, as Updater patches 0002-0009:
 
 | Patch | What it does |
 |---|---|
@@ -174,4 +174,20 @@ Incremental install, measured on build `1794738550` over `1794730100` (2026-11-1
 - [`build/publish.sh`](../build/publish.sh) writes `signed.json` with every release (`feed.py` makes the payload; validity `FEED_VALID_DAYS`, default 45).
 - **Re-sign at least every five weeks when there is no release:** [`build/feed-refresh.sh`](../build/feed-refresh.sh) re-signs the list on the `ota` branch with new dates and changes nothing else. A lapsed list stops updates on build 68 and later until it is re-signed.
 - Builds before 68 keep reading `feed.json`, which every publish still writes.
+
+**Proven on the phone (build 68, `1797750838`, 2026-12-20)** with `lineage-build/port/updcheck.sh`: `lineage.updater.uri` pointed at each test feed in turn (an `ota-test` branch, deleted afterwards; every test feed signed with the real key had already expired when pushed), and the Updater's own log line recorded:
+
+| Feed | Result |
+|---|---|
+| live `ota/signed.json` | accepted (last accepted `issued` 1797713298) |
+| `ota/feed.json` (unsigned) | `FeedRejectedException: not a signed feed` |
+| signed with a throwaway key | `bad signature` |
+| signed, device `notcancunf` | `feed for notcancunf, not cancunf` |
+| signed, issued a day before the live list | `feed issued 1797626898, one issued 1797713298 was seen before` |
+| signed, newer, expired a minute after issue | `feed expired at 1797755016` |
+| a TLS 1.2-only server | `SSLHandshakeException`: no handshake |
+
+A capture of the live check (`tcpdump`) shows one ClientHello to `raw.githubusercontent.com` offering only TLS 1.3 (`supported_versions` `0x304`). Automatic install and the idle reboot are not proven yet: they need a newer build in the feed (the next publish).
+
+**A bootloop on the first try of build 68:** Updater 0003 requested `START_FOREGROUND_SERVICES_FROM_BACKGROUND` (signature|privileged) without adding it to the app's privapp allowlist. With `ro.control_privapp_permissions=enforce`, PackageManager throws in `onSystemReady` and `system_server` dies on every boot; platform signing does not exempt an app (only apps sharing the system uid pass). The phone fell back to build 67 by itself after 397 s. The permission is now allowlisted, and `lineage-build/port/privappcheck.sh <build id>` (every privileged permission each priv-app requests against its allowlists, from the signed target-files) must pass before any install: it fails on exactly that line for the broken build and passes for 67 and the rebuilt 68.
 

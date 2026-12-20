@@ -626,6 +626,38 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 - **On the phone:** booted first time (slot `_b`, adb back after 52 s); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened; no new tombstones.
 - Build note: `MEM=8g JOBS=1` under `build-retry.sh` (framework and Settings changed), built as target-files and signed; full OTA 1.64 GiB.
 
+### C2: PIN scrambling (2026-12-20, build 68)
+
+**Status: done (build 68, `1797750838`).**
+
+LineageOS already had its own lock screen PIN scrambling: a toggle in `LineageSettings.System` (a table any app can read), shuffled with `Collections.shuffle` (`java.util.Random`), lock screen only. GrapheneOS's covers the SIM PIN/PUK pad too and keeps the setting in `Settings.Secure`. We replaced LineageOS's with GrapheneOS's and kept LineageOS's toggle as the one place to set it.
+
+- **Patches:**
+
+  | Patch | Source | Change |
+  |---|---|---|
+  | `frameworks_base` 0124 | GrapheneOS `957ee14fb2`, conflicts resolved | the settings `lockscreen_scramble_pin_layout` and `scramble_sim_pin_layout` (`Settings.Secure`, not `@Readable`, so apps targeting S+ can't read them; protected through `ExtSettings`); the keyguard and SIM pads scramble. LineageOS's `NumPadKey` kept, so the letters stay under the digits |
+  | `frameworks_base` 0125 | ours | one scrambling in SystemUI: LineageOS's removed; a new layout on every appearance (GrapheneOS shuffles once per controller, and SystemUI keeps the controller, so we reshuffle in `startAppearAnimation`); `SecureRandom` for the biometric prompt's PIN pad too, where GrapheneOS uses Kotlin's default `Random`; `PinScrambling.java` resolves the SIM pad's "same as lock screen" default live; a LineageOS legacy "on" still counts |
+  | `packages_apps_Settings` 0021 | ours | LineageOS's toggle stores the protected setting; a legacy value is moved over once and cleared |
+  | `packages_apps_Settings` 0022, 0023 | GrapheneOS `579ff846998`, `9c006fa892b` | the SIM PIN/PUK setting and its toggle under Protect SIM card |
+
+  Not ported: GrapheneOS's own toggle `a45240409bf` (needs its second-factor `LockDomain`) and `ae1517bff4` (second-factor PIN).
+- **Proof:** `lineage-build/port/c2check.sh code|phone TAG`, build 67 the control (`c2check-b6{7,8}-*.txt`).
+
+  | | Build 67 | Build 68 |
+  |---|---|---|
+  | `Settings.Secure` keys, `@Readable` | absent | declared, 0 `@Readable` |
+  | SystemUI: `PinScrambling`; `SecureRandom` in the PIN pad; LineageOS's `Collections.shuffle` left | absent; 0; 1 | present; 4; 0 |
+  | biometric prompt pad `SecureRandom` | 0 | 1 |
+  | Settings writes `ExtSettings`, moves the legacy value | 0, 0 | 3, 1 |
+  | bouncer layouts with scrambling off (phone, temporary PIN `1357`) | 3 of 3 identical | 8 of 8 identical (one dump found no keys) |
+  | scrambling on | not tested | 8 appearances, 8 distinct layouts |
+  | only the legacy LineageOS value on (an update from before 68) | 3 distinct of 3 | 8 distinct of 8 |
+
+  The script unlocks each time by tapping the PIN where that appearance shows it; all 18 credentials the lock screen received in the 8-round run verified (`LockSettingsService`), none wrong. Three unlocks across the two runs failed on the harness, not the pad: in the one traced, the host's adb stalled 20 s between the last digit and Enter, the bouncer's 10 s inactivity timeout turned the screen off and dropped the entry, and the late Enter verified nothing. The SIM pad needs a SIM to test.
+- **On the phone:** booted first time (slot `_a`, after the bootloop of the first try, see [07-maintenance.md](07-maintenance.md)); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened; no new tombstones. One new kernel log entry: at 22 s, `cmdq_sec_late_init_wsm` failed an order-9 (2 MiB) `kzalloc` and the secure command queue session did not start (`session init failed:-6001`). The kernel is build 67's; earlier logs show `init sec context done`, so it reads as boot-time fragmentation. It may affect protected (DRM) video until the next reboot. Open item: watch for it on later boots.
+- **Logo:** our logo in place of LineageOS's ships in the same build ([assets/logo](../assets/logo/README.md)); `logocheck.sh code` matches every replaced file, and About phone's easter egg shows our mark in light and dark. The Updater's device card still drew the LineageOS mark (a different file name and path data, which the first search missed); fixed as Updater 0010 for build 69. The bootloader splash can't be replaced: the bootloader checks its signature even unlocked (tested, see the logo README).
+
 ## Banking
 
 - Play Integrity spoofing goes **into the framework**, so no root is needed:
@@ -659,7 +691,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
    - The VPN lockdown leaks: **done (build 54)**.
    - GrapheneOS's fixes of upstream bugs (the rest of list A): **done (build 55)**.
    - List B, one item per build: bionic thread layout (build 57), bionic libc internals (build 58), no `brk`/`sbrk` (build 59), kernel mitigations set at boot (build 60), no `execmem` for the zygotes (build 61), package and install policy (build 62), users and lock screen (build 63), privacy defaults (build 64), dialog and caller checks (build 65, one commit held), ART JIT off and no `system_server_startup` domain (B5b, build 66): **done**. Next: B9's held `9ccf5708b`.
-   - List C, one feature per build: auto-reboot (C1, build 67): **done**. Next: PIN scrambling (C2), then the Wi-Fi, Bluetooth and NFC auto-off timers.
+   - List C, one feature per build: auto-reboot (C1, build 67), PIN scrambling (C2, build 68): **done**. Next: the Wi-Fi, Bluetooth and NFC auto-off timers.
 4. **Integrity support** in the framework.
 5. **Calls and SMS end to end** once a SIM is available.
 6. **On-device coding agent with system access.** Details in the section below.
