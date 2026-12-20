@@ -56,6 +56,25 @@ Notes:
 - Aurora and F-Droid also update themselves, and the Play Store updates GmsCore and itself. AppSetup is the only updater for Titanium Browser.
 - Sandboxed Google Play variants follow GmsCompat's version requirement (`staticDeps`), so a newer GmsCore that needs a newer GmsCompat waits for the ROM update that brings it.
 
+## App policies
+
+From build 69 the ROM can ship restrictions ("managed configurations") for apps no device admin manages. A file `/system_ext/etc/app_policies/<package>.xml`, in the format of the framework's per-user `res_<package>.xml` files, is what that app receives from `UserManager.getApplicationRestrictions()` when no admin set any (frameworks/base 0126, `RomAppPolicies`). Only the read-only `system_ext` partition can add one, so the set of apps is fixed by the build.
+
+AppSetup's **App policies** section lists those files with a switch each (device patch 0027). Turning one off adds the package to `Settings.Secure app_policies_disabled` (AppSetup holds `WRITE_SECURE_SETTINGS` for that); the framework then returns nothing for it and sends the app `ACTION_APPLICATION_RESTRICTIONS_CHANGED`, as `setApplicationRestrictions` does.
+
+Why a framework change: on Android 17 the flag `app_restrictions_coexistence` is on (read-only), so `UserManagerService` returns only the restrictions device admins set; a `res_` file written as root is ignored. A device admin of our own would make the phone "managed" in every app's eyes.
+
+### uBlock Origin in Titanium Browser
+
+The one policy shipped (`apps/AppSetup/policies/io.github.jqssun.helium.xml`): Chromium's `ExtensionSettings`, force-installing our uBlock Origin package with its icon pinned to the toolbar. While it is on, Titanium shows itself as managed and uBO can't be removed there; the switch in AppSetup removes it.
+
+- **The package** ([`build/ubo-publish.sh`](../build/ubo-publish.sh), [`build/ubo/`](../build/ubo/)): upstream's `uBlock0_<version>.chromium.zip` from gorhill/uBlock, checked against GitHub's SHA-256 for the asset, with three changes: our public key (extension ID `bejklehnofkgibkkmmjalbfblpmcolpo`), our `update_url`, and our merged list added to its filter lists. Signed as CRX3 with `/lin/keys/ubo.pem` ([07](07-maintenance.md#release-keys)) and published as a `ubo-v<version>` release; the update manifest Titanium polls is `updates.xml` on the `ubo` branch. Version `N.N.N.REV`: REV starts at 0 for each upstream release and is raised to ship a change of ours.
+- **The list** ([`lists/`](../lists/)): the owner's AdGuard set merged into one `||domain^` list, published daily by the Blocklist workflow on the `lists` branch, about 900,000 domains. AdGuard's semantics are kept (`@@` exceptions, a parent covers its subdomains, DNS-only modifiers skipped). Changes from the AdGuard set, noted in `sources.txt`: URLhaus's hostfile is gone (410 since 2026-10-21; AdGuard's `filter_11` is URLhaus), Phishing.Database moved and has no links file any more (its domain list is used, minus Tranco top-100k sites: it listed bit.ly, gravatar.com, nflxvideo.net and a bank), MetaMask's list moved into `config.json`. digitalside.it refused connections from here and from GitHub on 2026-12-20. The workflow refuses to publish a list that shrank under 70% of the last one.
+- **In uBO** the list is on by default for a new install and can be turned off like any other. Two uBO details make that hold, both found on the phone: a version name with anything after `N.N.N` makes uBO a dev build that loads no stock lists, and a list counted as a default is deselected when uBO fetches upstream's `assets.json` minutes after install. The package avoids both ([`build/ubo/package.py`](../build/ubo/package.py)).
+- **Why our list is inside the package:** Chromium on Android reads app restrictions into Chrome policies only, never into an extension's managed storage, so uBO's own admin settings can't be set this way.
+- **Cost, measured:** about 23 MB more memory in uBO's background page (filters 78.9 MB with the list, 55.7 MB without); the list downloads as about 7 MB (gzip) once a day.
+- **Proof before the framework part** (build 68, `chrome://policy/test` in Titanium, which an unbranded Chromium allows): force-install from our release, the list selected and still selected after uBO's `assets.json` update, 1,218,773 network filters, a phishing page blocked with "found in: cancunf merged blocklist", and a clean removal when the policy goes.
+
 ## Changing a pin
 
 A project rotating its key makes AppSetup refuse its updates. That's the intended failure. Check the new certificate against the project's own announcement, update `Catalog.java` and this table, and ship it in a ROM update.

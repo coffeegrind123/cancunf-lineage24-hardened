@@ -136,6 +136,9 @@ Later patches fix what the first installs found on the phone, or add features:
 | frameworks/base 0124-0125, Settings 0021-0023 | phase 3 C2: PIN scrambling, GrapheneOS's setting replacing LineageOS's own, reshuffled on every appearance with `SecureRandom` (build 68) ([05-plan.md](05-plan.md#c2-pin-scrambling-2026-12-20-build-68)) |
 | Updater 0002-0009, device 0025 | GrapheneOS's Updater features ported into the LineageOS Updater, and the signed feed `ota/signed.json` (build 68) ([07-maintenance.md](07-maintenance.md)) |
 | vendor/lineage 0002, bootable/recovery, LineageParts 0001, SetupWizard 0001, Updater 0010 | our logo in place of LineageOS's: boot animation, recovery, setup wizard, About phone (build 68); the Updater's device card from build 69 ([assets/logo](../assets/logo/README.md)) |
+| lineage-sdk 0001 | Trust counts the user as onboarded, so no "Discover Trust" prompt (build 69) |
+| device 0026 | AppSetup's own launcher icon (build 69) ([assets/logo](../assets/logo/README.md)) |
+| frameworks/base 0126, device 0027 | ROM app policies: restrictions shipped in `system_ext` for apps no device admin manages, a switch each in AppSetup; Titanium's force-installs our uBlock Origin with our merged blocklist (build 69) ([10-appsetup.md](10-appsetup.md#app-policies)) |
 | GmsCompat port | phase 2: about 100 GrapheneOS commits in 22 projects plus the GmsCompat, LogViewer and config apps, then GrapheneOS's location stack (NetworkLocation, SUPL/PSDS/geocoder settings, Wi-Fi scan access) ([06-gmscompat-port.md](06-gmscompat-port.md)) |
 
 Binary edits to vendor blobs (renames, `patchelf`) are not stored as patches, because this repo carries no proprietary files. `apply-patches.sh` performs them after the vendor patches, matching what `extract-files.py` would now produce. `BRANCH=<name>` lets a scratch worktree verify the series without moving the live branch: the whole series reproduces the built trees byte for byte.

@@ -22,7 +22,7 @@ A LineageOS 24 (Android 17) build for the **moto g54 5G** (XT2343-2, `cancunf`, 
 | Root-free Play Integrity support | planned (phase 4) |
 | VoLTE calls / SMS | phase 5. No SIM yet, so only the no-SIM half can be verified |
 | pi coding agent with system access (privileged bridge, Computer Control) | planned (phase 6) |
-| Apps outside the image (sandboxed Play, Aurora Store, F-Droid, Termux, Titanium Browser, Ovis built from source) | AppSetup installs and updates them, each pinned to its signing certificate: [docs/10-appsetup.md](docs/10-appsetup.md) |
+| Apps outside the image (sandboxed Play, Aurora Store, F-Droid, Termux, Titanium Browser, Ovis built from source) | AppSetup installs and updates them, each pinned to its signing certificate: [docs/10-appsetup.md](docs/10-appsetup.md). From build 69 it also lists the ROM's app policies: Titanium gets uBlock Origin with our merged blocklist (the owner's AdGuard set, about 900,000 domains, rebuilt daily), switchable off in AppSetup ([details](docs/10-appsetup.md#app-policies)) |
 | OTA updates from GitHub releases, periodic re-port | running with the LineageOS Updater: one feed for every build, incrementals from the three newest older builds, streamed installs, both full and incremental verified on the phone. Since build 68 it also has GrapheneOS's Updater features (automatic installs, full OTA after a failed incremental, install errors shown and retried, TLS 1.3 only, downloads checked against the feed) and reads only a feed signed with our key, refusing one for another device, older than the last, or expired (all proven on the phone). Runbook in [docs/07-maintenance.md](docs/07-maintenance.md) |
 | Built-in WireGuard and AmneziaWG VPN types (kernel tunnels run by the OS, no app or root) | planned (phase 11), see [docs/05](docs/05-plan.md#phase-11-built-in-wireguard-and-amneziawg-vpn) |
 | Pixel look and feel (fonts, sounds, clocks, ThemePicker, optional Pixel Launcher) from PixelOS's Pixel repos | planned (phase 10) |
@@ -58,6 +58,8 @@ build/soong-prune.py                 generates the device's Soong prune list
 build/debug-sign.sh                  signed DEBUG OTA: the build plus an overlay of extra files
 build/publish.sh                     GitHub release + Updater feed (incremental.sh, feed.py)
 build/ovis-publish.sh                signs a CI-built Ovis APK and publishes it for AppSetup
+build/ubo-publish.sh, build/ubo/     repacks uBlock Origin with our list, signs it (CRX3), publishes it for Titanium
+lists/                               the merged blocklist: sources, merger and its tests (published daily by CI)
 debug/sdlog/                         debug overlay: boot logs to /metadata, copied to the SD card by recovery
 patches/<project>/                   our commits on top of the synced trees (build/apply-patches.sh)
 assets/logo/                         the logo, and the generator for every OS asset that showed the LineageOS logo
