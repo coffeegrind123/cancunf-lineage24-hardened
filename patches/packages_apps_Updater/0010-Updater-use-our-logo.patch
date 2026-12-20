@@ -1,0 +1,53 @@
+From c89847c2f2ff889ffe1b831cdccc03b66c1b19f6 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sun, 20 Dec 2026 09:18:55 +0000
+Subject: [PATCH] Updater: use our logo
+
+The device card draws lineage_mark_tight, tinted one colour; it gets
+our mark, cropped to its ink like the one it replaces.
+
+Change-Id: I79c4ae20600a64d0c8a98db02b361706a433fce5
+---
+ .../main/res/drawable/lineage_mark_tight.xml  | 27 ++++++++++++-------
+ 1 file changed, 18 insertions(+), 9 deletions(-)
+
+diff --git a/app/src/main/res/drawable/lineage_mark_tight.xml b/app/src/main/res/drawable/lineage_mark_tight.xml
+index 1b74541..8ab9da4 100644
+--- a/app/src/main/res/drawable/lineage_mark_tight.xml
++++ b/app/src/main/res/drawable/lineage_mark_tight.xml
+@@ -5,14 +5,23 @@
+ -->
+ <vector xmlns:android="http://schemas.android.com/apk/res/android"
+     android:width="300dp"
+-    android:height="120dp"
+-    android:viewportWidth="300"
+-    android:viewportHeight="120">
+-  <group
+-      android:translateX="-48"
+-      android:translateY="-48">
+-    <path
+-        android:fillColor="#FFFFFFFF"
+-        android:pathData="M318,108a29.92,29.92 0,0 0,-23.33 11.15l-1.13,-0.45A221.45,221.45 0,0 0,258 108.11L258,108a60,60 0,0 0,-120 0v0.1l-1.28,0.28a219.65,219.65 0,0 0,-34.26 10.32l-1.13,0.45a30,30 0,1 0,5.54 10.71h0a208,208 0,0 1,32.32 -9.73,60 60,0 0,0 117.55,0 207.47,207.47 0,0 1,32.34 9.72h0A30,30 0,1 0,318 108ZM78,156a18,18 0,1 1,18 -18A18,18 0,0 1,78 156ZM198,156a48,48 0,1 1,48 -48A48.05,48.05 0,0 1,198 156ZM318,156a18,18 0,1 1,18 -18A18,18 0,0 1,318 156ZM222,108a24,24 0,1 1,-24 -24A24,24 0,0 1,222 108Z" />
++    android:height="94.69dp"
++    android:viewportWidth="212.28"
++    android:viewportHeight="67">
++  <group android:translateX="-13.86" android:translateY="-88.5">
++    <path android:pathData="M93,120a27,27 0 1,0 54,0a27,27 0 1,0 -54,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="9"/>
++    <path android:pathData="M108,120a12,12 0 1,0 24,0a12,12 0 1,0 -24,0z" android:fillColor="#FFFFFFFF"/>
++    <path android:pathData="M48.5,126a9.5,9.5 0 1,0 19,0a9.5,9.5 0 1,0 -19,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="7"/>
++    <path android:pathData="M172.5,126a9.5,9.5 0 1,0 19,0a9.5,9.5 0 1,0 -19,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="7"/>
++    <path android:pathData="M73.67,120.82Q79.43,118.25 85.19,116.32" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M154.81,116.32Q160.57,118.25 166.33,120.82" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M43.71,134.25L34.62,139.5" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M16.86,146a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="6"/>
++    <path android:pathData="M43.71,117.75L34.62,112.5" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M16.86,106a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="6"/>
++    <path android:pathData="M196.29,134.25L205.38,139.5" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M210.14,146a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="6"/>
++    <path android:pathData="M196.29,117.75L205.38,112.5" android:strokeColor="#FFFFFFFF" android:strokeWidth="7" android:strokeLineCap="round"/>
++    <path android:pathData="M210.14,106a6.5,6.5 0 1,0 13,0a6.5,6.5 0 1,0 -13,0" android:strokeColor="#FFFFFFFF" android:strokeWidth="6"/>
+   </group>
+ </vector>
+-- 
+2.43.0
+

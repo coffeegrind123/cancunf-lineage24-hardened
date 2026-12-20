@@ -35,6 +35,7 @@ Every place in the source tree that showed the LineageOS logo was found by searc
 | Setup wizard welcome animation | `packages/apps/SetupWizard` | `raw/lottie_welcome.json`, `raw-night/lottie_welcome.json` (same 512x260 canvas and breathing motion as LineageOS's) | both |
 | Setup wizard finish screen, LineageOS features page icon | `packages/apps/SetupWizard` | `drawable/logo.xml`, `drawable-night/logo.xml` | both |
 | About phone easter egg, octopus egg | `packages/apps/LineageParts` | `drawable/logo_lineage.xml`, `drawable-night/logo_lineage.xml` (2:1, as both callers set 2:1 bounds; PlatLogo whitens it) | both |
+| Updater device card | `packages/apps/Updater` | `app/src/main/res/drawable/lineage_mark_tight.xml`: the mark cropped to its ink, one colour (the card tints it white); missed by the first search because its name and path data differ, added for build 69 | one colour |
 | Unused platform logo | `packages/apps/LineageParts` | `drawable-nodpi/platlogo_lineage.xml` (nothing references it; replaced so no old logo is left in the build) | n/a |
 
 The bootloader's own splash screen (the `logo` partition) is Motorola's and isn't part of the ROM, so it is left alone.

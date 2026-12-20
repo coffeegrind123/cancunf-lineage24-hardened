@@ -10,6 +10,7 @@ OUT_DIR receives a tree laid out like the source projects:
     bootable_recovery/res-<dpi>/images/{logo_image,logo_image_switch,loop000NN}.png
     LineageParts/res/drawable{,-night}/logo_lineage.xml, drawable-nodpi/platlogo_lineage.xml
     SetupWizard/app/src/main/res/drawable{,-night}/logo.xml, raw{,-night}/lottie_welcome.json
+    Updater/app/src/main/res/drawable/lineage_mark_tight.xml (one colour; the app tints it)
 
 Geometry and colours come from gen_logo.py. Raster work is drawn at 4x and
 downsampled, so edges match an SVG render.
@@ -411,6 +412,13 @@ def main(out, src):
     write(f"{sw}/drawable-night/logo.xml", G.vector(G.TEAL_DARK, G.LIGHT, v, 512, 260, HEADER))
     write(f"{sw}/raw/lottie_welcome.json", lottie(G.TEAL, G.INK))
     write(f"{sw}/raw-night/lottie_welcome.json", lottie(G.TEAL_DARK, G.LIGHT))
+
+    # Updater: the device card draws lineage_mark_tight with FillWidth and tints
+    # it one colour (white on the brand card), so one colour and no margin
+    v = G.bbox()
+    up = f"{out}/Updater/app/src/main/res"
+    write(f"{up}/drawable/lineage_mark_tight.xml",
+          G.vector("#FFFFFFFF", "#FFFFFFFF", v, 300, 300 * (v[3] - v[1]) / (v[2] - v[0]), HEADER))
 
 
 if __name__ == "__main__":
