@@ -1,6 +1,6 @@
 <?xml version='1.0' encoding='UTF-8'?>
 <gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
   <app appid='bejklehnofkgibkkmmjalbfblpmcolpo'>
-    <updatecheck codebase='https://github.com/coffeegrind123/cancunf-lineage24-hardened/releases/download/ubo-v1.77.4.1/ubo-1.77.4.1.crx' version='1.77.4.1' hash_sha256='a45a48e36fa35c1955e4c2a61e4a67d81712de36ec6ad1ce76530f68a07f3b7a' />
+    <updatecheck codebase='https://github.com/coffeegrind123/cancunf-lineage24-hardened/releases/download/ubo-v1.77.4.2/ubo-1.77.4.2.crx' version='1.77.4.2' hash_sha256='134c783610d03ab4c40a63e31e039e5f18a0fbed5bb303babd2d2a6e56d31707' />
   </app>
 </gupdate>
