@@ -850,6 +850,8 @@ The planned route is herdr plus the Ovis server inside a proot Debian in Termux,
 
 **AppSetup follow-ups**
 - Ovis: **done 2026-11-21.** Built from source in CI, signed with our `ovis` key, published as an `ovis-v*` release, pinned in AppSetup ([10-appsetup.md](10-appsetup.md#ovis-built-from-source)).
+- AppSetup icon and **App policies** with uBlock Origin in Titanium: in build 69 (building 2026-12-20). Proven before the build through Titanium's `chrome://policy/test`; the framework path and AppSetup's switch are proven on the phone once 69 runs ([10-appsetup.md](10-appsetup.md#app-policies)).
+- Play links: Aurora's anonymous accounts can miss apps that Play offers only in some countries; signing in to sandboxed Play avoids that (verified 2026-12-20).
 - herdr and the Ovis server: a setup step that AppSetup starts in Termux (`RUN_COMMAND`, which needs Termux's `allow-external-apps`). It installs proot Debian, then herdr and the Ovis server, with checksums.
 - Play links: optionally make Aurora Store the handler for Play links on a fresh install. On 2026-11-16 this was set by hand: `pm set-app-links-user-selection` for `play.google.com` and `market.android.com`, plus "Always" in the chooser for `market://`.
  The same app also reaches pi on a PC. Both are unverified on Android 17 until tested on the phone.

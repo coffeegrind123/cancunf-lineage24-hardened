@@ -127,6 +127,14 @@ Every external source used so far, grouped by topic.
   - [Termux](https://github.com/termux/termux-app)
   - [Termux:API](https://github.com/termux/termux-api)
 
+## App policies and uBlock Origin in Titanium
+
+- [gorhill/uBlock releases](https://github.com/gorhill/uBlock/releases): the Chromium zip we repack ([`build/ubo/package.py`](build/ubo/package.py)). The uBO details we rely on: the dev-build test in [`vapi-common.js`](https://github.com/gorhill/uBlock/blob/master/platform/common/vapi-common.js), first-launch selection and the `assets.json-updated` handler in [`storage.js`](https://github.com/gorhill/uBlock/blob/master/src/js/storage.js), and `updateAssetSourceRegistry` in [`assets.js`](https://github.com/gorhill/uBlock/blob/master/src/js/assets.js).
+- [Chromium `crx3.proto`](https://source.chromium.org/chromium/chromium/src/+/main:components/crx_file/crx3.proto): the CRX3 format [`build/ubo/crx3.py`](build/ubo/crx3.py) writes and checks.
+- [Chromium `policy_converter.cc`](https://source.chromium.org/chromium/chromium/src/+/main:components/policy/core/common/android/policy_converter.cc): Android app restrictions fill Chrome policies only (`POLICY_DOMAIN_CHROME`), never an extension's managed storage.
+- [Chrome Enterprise policy list, ExtensionSettings](https://chromeenterprise.google/policies/#ExtensionSettings) and [the policy test page](https://chromium.googlesource.com/chromium/src/+/main/docs/enterprise/policy_test_page.md).
+- [Tranco list](https://tranco-list.eu/): the top-site guard in [`lists/merge.py`](lists/merge.py). The blocklist sources themselves are in [`lists/sources.txt`](lists/sources.txt).
+
 ## Updates and OTA (phase 8)
 
 - [GrapheneOS Updater](https://github.com/GrapheneOS/platform_packages_apps_Updater): the automatic background updater. Server URL is in `res/values/config.xml`.
