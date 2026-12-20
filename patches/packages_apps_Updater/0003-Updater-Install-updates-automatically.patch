@@ -1,4 +1,4 @@
-From 82ebab72f598b1f310746a226dbebc9fb84a1772 Mon Sep 17 00:00:00 2001
+From 71840f3c99825336e10b7f68e296f4091f8aa1ea Mon Sep 17 00:00:00 2001
 From: lineage-build <build@localhost>
 Date: Sat, 19 Dec 2026 11:17:21 +0000
 Subject: [PATCH 3/9] Updater: Install updates automatically
@@ -27,6 +27,7 @@ GrapheneOS does for its own.
 Change-Id: I9e13fa407c95eb4b2888b4b549b8b2be8e1f42ca
 ---
  app/Android.bp                                | 11 ++-
+ app/org.lineageos.updater.xml                 |  1 +
  app/src/main/AndroidManifest.xml              |  1 +
  .../org/lineageos/updater/data/AutoNetwork.kt | 28 ++++++++
  .../lineageos/updater/data/CheckInterval.kt   |  5 +-
@@ -37,7 +38,7 @@ Change-Id: I9e13fa407c95eb4b2888b4b549b8b2be8e1f42ca
  .../updatescheck/UpdatesCheckWorker.kt        | 24 ++++++-
  app/src/main/res/values/strings_hardened.xml  | 19 +++++
  app/sysconfig_org.lineageos.updater.xml       | 10 +++
- 11 files changed, 285 insertions(+), 3 deletions(-)
+ 12 files changed, 286 insertions(+), 3 deletions(-)
  create mode 100644 app/src/main/java/org/lineageos/updater/data/AutoNetwork.kt
  create mode 100644 app/src/main/java/org/lineageos/updater/updatescheck/AutoInstaller.kt
  create mode 100644 app/src/main/res/values/strings_hardened.xml
@@ -68,6 +69,18 @@ index 2cbfcf9..69578e2 100644
  prebuilt_etc {
      name: "default-permissions_org.lineageos.updater",
      system_ext_specific: true,
+diff --git a/app/org.lineageos.updater.xml b/app/org.lineageos.updater.xml
+index 0d3ced7..4d3ce7a 100644
+--- a/app/org.lineageos.updater.xml
++++ b/app/org.lineageos.updater.xml
+@@ -10,6 +10,7 @@
+         <permission name="android.permission.REBOOT"/>
+         <permission name="android.permission.RECOVERY"/>
+         <permission name="android.permission.START_ACTIVITIES_FROM_BACKGROUND"/>
++        <permission name="android.permission.START_FOREGROUND_SERVICES_FROM_BACKGROUND"/>
+         <permission name="android.permission.WRITE_SECURE_SETTINGS"/>
+     </privapp-permissions>
+ </permissions>
 diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
 index 1cfa4d1..87bc2d7 100644
 --- a/app/src/main/AndroidManifest.xml
