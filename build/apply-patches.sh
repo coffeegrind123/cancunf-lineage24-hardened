@@ -64,6 +64,8 @@ declare -A PATHS=(
     [bootable_recovery]=bootable/recovery
     [packages_apps_LineageParts]=packages/apps/LineageParts
     [packages_apps_SetupWizard]=packages/apps/SetupWizard
+    # Trust's "Discover Trust" onboarding counted as seen (docs/05)
+    [lineage_sdk]=lineage-sdk
 )
 
 # Binary edits to vendor blobs. They can't ship as patches because this repo

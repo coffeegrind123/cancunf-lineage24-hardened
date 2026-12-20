@@ -1,0 +1,35 @@
+From 35f356c24a36282285724a88526438cef55b938f Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sun, 20 Dec 2026 07:23:44 +0000
+Subject: [PATCH] Trust: count the user as onboarded by default
+
+The onboarding notification ("Discover Trust") was posted on every boot
+until the user opened it and tapped Got it. Treat an unset hint as seen,
+so it never appears; the Trust page and its warnings are unchanged.
+
+Change-Id: I77d0d1209c8ab20928c0b3413eff368d2a99c058
+---
+ .../lineageos/platform/internal/TrustInterfaceService.java   | 5 ++++-
+ 1 file changed, 4 insertions(+), 1 deletion(-)
+
+diff --git a/lineage/lib/main/java/org/lineageos/platform/internal/TrustInterfaceService.java b/lineage/lib/main/java/org/lineageos/platform/internal/TrustInterfaceService.java
+index 97d684a..31ccb57 100644
+--- a/lineage/lib/main/java/org/lineageos/platform/internal/TrustInterfaceService.java
++++ b/lineage/lib/main/java/org/lineageos/platform/internal/TrustInterfaceService.java
+@@ -332,9 +332,12 @@ public class TrustInterfaceService extends LineageSystemService {
+         return TrustInterface.ERROR_UNDEFINED;
+     }
+ 
++    // Unset counts as onboarded, so the "Discover Trust" notification is never
++    // posted, on new installs and on updates alike. Trust's warnings (SELinux
++    // not enforcing, test keys) still post once onboarded.
+     private boolean hasOnboardedUser() {
+         return LineageSettings.System.getInt(mContext.getContentResolver(),
+-                LineageSettings.System.TRUST_INTERFACE_HINTED, 0) == 1;
++                LineageSettings.System.TRUST_INTERFACE_HINTED, 1) == 1;
+     }
+ 
+     private void registerLocaleChangedReceiver() {
+-- 
+2.43.0
+
