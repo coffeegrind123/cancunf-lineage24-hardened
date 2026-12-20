@@ -1,0 +1,35 @@
+From ac61eb24b77f09e51735b5de1bb63433e5faae39 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sun, 20 Dec 2026 15:46:12 +0000
+Subject: [PATCH] AppSetup: set its own versionCode
+
+Without one, Soong stamps the platform SDK level into every build, so an
+OTA that changes the app leaves versionCode and lastUpdateTime as they
+were. Launcher3 keys its icon cache on those two values and kept the
+blank icon it had cached before build 69 added the launcher icon.
+---
+ apps/AppSetup/AndroidManifest.xml | 9 ++++++++-
+ 1 file changed, 8 insertions(+), 1 deletion(-)
+
+diff --git a/apps/AppSetup/AndroidManifest.xml b/apps/AppSetup/AndroidManifest.xml
+index 5b34921..5265858 100644
+--- a/apps/AppSetup/AndroidManifest.xml
++++ b/apps/AppSetup/AndroidManifest.xml
+@@ -1,6 +1,13 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+-    package="app.cancunf.appsetup">
++    package="app.cancunf.appsetup"
++    android:versionCode="38"
++    android:versionName="38">
++    <!-- Bump versionCode with every build that changes this app. Without it
++         Soong stamps the platform SDK level (37) into every build, the OTA
++         leaves versionCode and lastUpdateTime as they were, and Launcher3
++         keeps the icon it cached for the old APK (build 69 showed a blank
++         icon until PACKAGE_CHANGED). -->
+ 
+     <uses-permission android:name="android.permission.INTERNET" />
+     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+-- 
+2.43.0
+
