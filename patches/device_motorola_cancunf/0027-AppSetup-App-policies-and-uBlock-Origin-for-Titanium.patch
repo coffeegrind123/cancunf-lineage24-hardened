@@ -1,0 +1,279 @@
+From 3327d3b7fe729a8eaa766944b947672775621c78 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sun, 20 Dec 2026 12:08:57 +0000
+Subject: [PATCH] AppSetup: App policies, and uBlock Origin for Titanium
+
+Ships Titanium Browser's Chromium policy (force-install our uBlock
+Origin package) as a ROM app policy, read by the framework when no
+device admin manages Titanium. AppSetup lists the ROM's app policies
+with a switch each; it needs WRITE_SECURE_SETTINGS for that.
+---
+ apps/AppSetup/Android.bp                      |  15 ++-
+ apps/AppSetup/AndroidManifest.xml             |   2 +
+ .../policies/io.github.jqssun.helium.xml      |  16 +++
+ .../AppSetup/privapp-permissions-appsetup.xml |   1 +
+ apps/AppSetup/res/values/strings.xml          |   2 +
+ .../src/app/cancunf/appsetup/AppPolicies.java | 101 ++++++++++++++++++
+ .../app/cancunf/appsetup/MainActivity.java    |  35 ++++++
+ 7 files changed, 171 insertions(+), 1 deletion(-)
+ create mode 100644 apps/AppSetup/policies/io.github.jqssun.helium.xml
+ create mode 100644 apps/AppSetup/src/app/cancunf/appsetup/AppPolicies.java
+
+diff --git a/apps/AppSetup/Android.bp b/apps/AppSetup/Android.bp
+index 314b734..07b20e6 100644
+--- a/apps/AppSetup/Android.bp
++++ b/apps/AppSetup/Android.bp
+@@ -10,12 +10,25 @@ android_app {
+     platform_apis: true,
+     privileged: true,
+     system_ext_specific: true,
+-    required: ["privapp-permissions-appsetup.xml"],
++    required: [
++        "privapp-permissions-appsetup.xml",
++        "app-policy-io.github.jqssun.helium",
++    ],
+     optimize: {
+         enabled: false,
+     },
+ }
+ 
++// App policies (AppPolicies.java, frameworks/base RomAppPolicies): one file per
++// app, named after its package.
++prebuilt_etc {
++    name: "app-policy-io.github.jqssun.helium",
++    src: "policies/io.github.jqssun.helium.xml",
++    filename: "io.github.jqssun.helium.xml",
++    sub_dir: "app_policies",
++    system_ext_specific: true,
++}
++
+ prebuilt_etc {
+     name: "privapp-permissions-appsetup.xml",
+     src: "privapp-permissions-appsetup.xml",
+diff --git a/apps/AppSetup/AndroidManifest.xml b/apps/AppSetup/AndroidManifest.xml
+index 9d53eb4..5b34921 100644
+--- a/apps/AppSetup/AndroidManifest.xml
++++ b/apps/AppSetup/AndroidManifest.xml
+@@ -10,6 +10,8 @@
+     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+     <!-- Reads installed versions of the managed apps. -->
+     <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
++    <!-- Turns the ROM's app policies on or off (Settings.Secure app_policies_disabled). -->
++    <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+ 
+     <application
+         android:label="@string/app_name"
+diff --git a/apps/AppSetup/policies/io.github.jqssun.helium.xml b/apps/AppSetup/policies/io.github.jqssun.helium.xml
+new file mode 100644
+index 0000000..e6dbbd5
+--- /dev/null
++++ b/apps/AppSetup/policies/io.github.jqssun.helium.xml
+@@ -0,0 +1,16 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++     Titanium Browser's Chromium policies, applied by the framework when no
++     device admin sets any for it (frameworks/base RomAppPolicies). Same format
++     as the per-user res_<package>.xml files; label and summary are for
++     AppSetup's "App policies" section, which turns this file on or off.
++
++     ExtensionSettings force-installs our uBlock Origin package: upstream's
++     release with our merged blocklist, signed by us (build/ubo-publish.sh).
++     The extension ID is that key's (build/ubo-key.sh).
++-->
++<restrictions
++    label="Titanium Browser: uBlock Origin with our blocklist"
++    summary="Installs uBlock Origin in Titanium and keeps it updated, with the merged blocklist turned on. While this is on, Titanium says it is managed and uBlock Origin can't be removed there.">
++    <entry key="ExtensionSettings" type="s">{"bejklehnofkgibkkmmjalbfblpmcolpo":{"installation_mode":"force_installed","update_url":"https://raw.githubusercontent.com/coffeegrind123/cancunf-lineage24-hardened/ubo/updates.xml","toolbar_pin":"force_pinned"}}</entry>
++</restrictions>
+diff --git a/apps/AppSetup/privapp-permissions-appsetup.xml b/apps/AppSetup/privapp-permissions-appsetup.xml
+index aec4014..77b668f 100644
+--- a/apps/AppSetup/privapp-permissions-appsetup.xml
++++ b/apps/AppSetup/privapp-permissions-appsetup.xml
+@@ -2,5 +2,6 @@
+ <permissions>
+     <privapp-permissions package="app.cancunf.appsetup">
+         <permission name="android.permission.INSTALL_PACKAGES" />
++        <permission name="android.permission.WRITE_SECURE_SETTINGS" />
+     </privapp-permissions>
+ </permissions>
+diff --git a/apps/AppSetup/res/values/strings.xml b/apps/AppSetup/res/values/strings.xml
+index f1104b3..bedf85b 100644
+--- a/apps/AppSetup/res/values/strings.xml
++++ b/apps/AppSetup/res/values/strings.xml
+@@ -7,4 +7,6 @@
+     <string name="working">Working…</string>
+     <string name="not_installed">Not installed</string>
+     <string name="installed_version">Installed: %1$s</string>
++    <string name="policies_title">App policies</string>
++    <string name="policies_intro">Settings this system applies to apps above. Each takes effect the next time the app starts.</string>
+ </resources>
+diff --git a/apps/AppSetup/src/app/cancunf/appsetup/AppPolicies.java b/apps/AppSetup/src/app/cancunf/appsetup/AppPolicies.java
+new file mode 100644
+index 0000000..0c7e802
+--- /dev/null
++++ b/apps/AppSetup/src/app/cancunf/appsetup/AppPolicies.java
+@@ -0,0 +1,101 @@
++package app.cancunf.appsetup;
++
++import android.content.ContentResolver;
++import android.provider.Settings;
++import android.text.TextUtils;
++import android.util.Log;
++import android.util.Xml;
++
++import org.xmlpull.v1.XmlPullParser;
++
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.InputStream;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.LinkedHashSet;
++import java.util.List;
++import java.util.Set;
++
++/**
++ * App policies the ROM ships: restrictions for apps no device admin manages
++ * (frameworks/base RomAppPolicies). Each file in DIR is one app's restrictions,
++ * named after its package; its root element carries a label and a summary for
++ * this screen. The user turns one off by adding its package to SETTING, which
++ * the framework reads and watches.
++ */
++final class AppPolicies {
++    private static final String TAG = "AppSetup";
++
++    // Both must match frameworks/base RomAppPolicies.
++    static final String DIR = "/system_ext/etc/app_policies";
++    static final String SETTING = "app_policies_disabled";
++    private static final String SUFFIX = ".xml";
++
++    static final class Policy {
++        final String pkg;
++        final String label;
++        final String summary;
++
++        Policy(String pkg, String label, String summary) {
++            this.pkg = pkg;
++            this.label = label;
++            this.summary = summary;
++        }
++    }
++
++    private AppPolicies() {}
++
++    static List<Policy> list() {
++        List<Policy> out = new ArrayList<>();
++        String[] names = new File(DIR).list();
++        if (names == null) {
++            return out;
++        }
++        Arrays.sort(names);
++        for (String name : names) {
++            if (!name.endsWith(SUFFIX) || name.length() == SUFFIX.length()) {
++                continue;
++            }
++            String pkg = name.substring(0, name.length() - SUFFIX.length());
++            try (InputStream in = new FileInputStream(new File(DIR, name))) {
++                XmlPullParser p = Xml.newPullParser();
++                p.setInput(in, null);
++                int t;
++                while ((t = p.next()) != XmlPullParser.START_TAG && t != XmlPullParser.END_DOCUMENT) {
++                    // skip to the root element
++                }
++                String label = p.getAttributeValue(null, "label");
++                String summary = p.getAttributeValue(null, "summary");
++                out.add(new Policy(pkg, label != null ? label : pkg, summary != null ? summary : ""));
++            } catch (Exception e) {
++                Log.w(TAG, "unreadable app policy " + name, e);
++            }
++        }
++        return out;
++    }
++
++    private static Set<String> disabled(ContentResolver cr) {
++        String value = Settings.Secure.getString(cr, SETTING);
++        Set<String> out = new LinkedHashSet<>();
++        if (!TextUtils.isEmpty(value)) {
++            out.addAll(Arrays.asList(value.split(":")));
++        }
++        out.remove("");
++        return out;
++    }
++
++    static boolean isEnabled(ContentResolver cr, String pkg) {
++        return !disabled(cr).contains(pkg);
++    }
++
++    static void setEnabled(ContentResolver cr, String pkg, boolean enabled) {
++        Set<String> off = disabled(cr);
++        boolean changed = enabled ? off.remove(pkg) : off.add(pkg);
++        if (!changed) {
++            return;
++        }
++        Settings.Secure.putString(cr, SETTING, off.isEmpty() ? null : TextUtils.join(":", off));
++        Log.i(TAG, "app policy " + pkg + (enabled ? " on" : " off"));
++    }
++}
+diff --git a/apps/AppSetup/src/app/cancunf/appsetup/MainActivity.java b/apps/AppSetup/src/app/cancunf/appsetup/MainActivity.java
+index acd768f..70c16e5 100644
+--- a/apps/AppSetup/src/app/cancunf/appsetup/MainActivity.java
++++ b/apps/AppSetup/src/app/cancunf/appsetup/MainActivity.java
+@@ -9,6 +9,7 @@ import android.widget.Button;
+ import android.widget.CheckBox;
+ import android.widget.LinearLayout;
+ import android.widget.ScrollView;
++import android.widget.Switch;
+ import android.widget.TextView;
+ 
+ import java.util.ArrayList;
+@@ -66,6 +67,8 @@ public class MainActivity extends Activity {
+         updateButton.setOnClickListener(v -> start(Engine.Mode.UPDATE_ONLY, false));
+         root.addView(updateButton);
+ 
++        addPolicies(root, pad);
++
+         ScrollView scroll = new ScrollView(this);
+         scroll.setFitsSystemWindows(true);
+         scroll.addView(root);
+@@ -120,6 +123,38 @@ public class MainActivity extends Activity {
+         installButton.setText(b ? R.string.working : R.string.install_selected);
+     }
+ 
++    /** The ROM's app policies (AppPolicies), each with an on/off switch. */
++    private void addPolicies(LinearLayout root, int pad) {
++        List<AppPolicies.Policy> policies = AppPolicies.list();
++        if (policies.isEmpty()) {
++            return;
++        }
++        TextView title = new TextView(this);
++        title.setText(R.string.policies_title);
++        title.setTextAppearance(android.R.style.TextAppearance_Material_Title);
++        title.setPadding(0, pad * 2, 0, dp(4));
++        root.addView(title);
++
++        TextView intro = new TextView(this);
++        intro.setText(R.string.policies_intro);
++        intro.setPadding(0, 0, 0, dp(8));
++        root.addView(intro);
++
++        for (AppPolicies.Policy policy : policies) {
++            Switch sw = new Switch(this);
++            sw.setText(policy.label);
++            sw.setChecked(AppPolicies.isEnabled(getContentResolver(), policy.pkg));
++            sw.setOnCheckedChangeListener((v, on) ->
++                    AppPolicies.setEnabled(getContentResolver(), policy.pkg, on));
++            root.addView(sw);
++
++            TextView summary = new TextView(this);
++            summary.setText(policy.summary);
++            summary.setPadding(0, 0, 0, dp(8));
++            root.addView(summary);
++        }
++    }
++
+     private int dp(int v) {
+         return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics());
+     }
+-- 
+2.43.0
+

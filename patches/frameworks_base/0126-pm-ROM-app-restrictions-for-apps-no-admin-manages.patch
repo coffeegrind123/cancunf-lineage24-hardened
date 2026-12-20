@@ -1,0 +1,215 @@
+From e288b1bb0f557bd29b14728fe3808511dd2c4539 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Sun, 20 Dec 2026 12:08:08 +0000
+Subject: [PATCH] pm: ROM app restrictions for apps no admin manages
+
+An app gets the restrictions in /system_ext/etc/app_policies/<pkg>.xml
+when no device admin set any for it, unless the user turned that file
+off (Settings.Secure app_policies_disabled, written by AppSetup). A
+change of that setting tells the apps, as setApplicationRestrictions
+does. Titanium Browser reads its Chromium policies from there, which
+force-install our uBlock Origin.
+
+Change-Id: I710aa1dc7051c3c17e705dfd206711a2078ecf14
+---
+ .../com/android/server/pm/RomAppPolicies.java | 122 ++++++++++++++++++
+ .../android/server/pm/UserManagerService.java |  38 +++++-
+ 2 files changed, 158 insertions(+), 2 deletions(-)
+ create mode 100644 services/core/java/com/android/server/pm/RomAppPolicies.java
+
+diff --git a/services/core/java/com/android/server/pm/RomAppPolicies.java b/services/core/java/com/android/server/pm/RomAppPolicies.java
+new file mode 100644
+index 0000000000..174e7b97e5
+--- /dev/null
++++ b/services/core/java/com/android/server/pm/RomAppPolicies.java
+@@ -0,0 +1,122 @@
++/*
++ * Copyright (C) 2026 The cancunf-lineage24-hardened Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.pm;
++
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.annotation.UserIdInt;
++import android.content.ContentResolver;
++import android.content.Context;
++import android.content.Intent;
++import android.database.ContentObserver;
++import android.net.Uri;
++import android.os.Handler;
++import android.os.UserHandle;
++import android.provider.Settings;
++import android.text.TextUtils;
++import android.util.Slog;
++
++import java.io.File;
++import java.util.Arrays;
++import java.util.Collection;
++import java.util.List;
++
++/**
++ * App restrictions shipped in the ROM, for apps no device policy manages.
++ *
++ * <p>A file {@code /system_ext/etc/app_policies/<package>.xml}, in the format of the
++ * {@code res_<package>.xml} files UserManagerService keeps per user, holds the restrictions
++ * one app gets when no device admin set any for it: Titanium Browser reads its Chromium
++ * policies (ExtensionSettings, to force-install our uBlock Origin) from there. Only the
++ * read-only system_ext partition can add a file, so the set of apps is fixed by the build.
++ *
++ * <p>Each user can turn one off: {@link #SETTING} in Settings.Secure lists the packages
++ * whose ROM restrictions are off for that user, separated by ':'. AppSetup's "App policies"
++ * section writes it. On a change, the affected apps get
++ * {@link Intent#ACTION_APPLICATION_RESTRICTIONS_CHANGED}, as after
++ * {@code setApplicationRestrictions}.
++ */
++final class RomAppPolicies {
++    private static final String TAG = "RomAppPolicies";
++
++    static final String DIR = "/system_ext/etc/app_policies";
++    static final String SETTING = "app_policies_disabled";
++    private static final String SUFFIX = ".xml";
++
++    private RomAppPolicies() {}
++
++    /** The ROM file for {@code packageName}, or null when the ROM ships none. */
++    @Nullable
++    static File fileFor(@NonNull String packageName) {
++        if (packageName.isEmpty() || packageName.contains("/") || packageName.startsWith(".")) {
++            return null;
++        }
++        final File f = new File(DIR, packageName + SUFFIX);
++        return f.isFile() ? f : null;
++    }
++
++    /** Packages the ROM ships restrictions for. */
++    @NonNull
++    static List<String> packages() {
++        final String[] names = new File(DIR).list();
++        if (names == null) {
++            return List.of();
++        }
++        return Arrays.stream(names)
++                .filter(n -> n.endsWith(SUFFIX) && n.length() > SUFFIX.length())
++                .map(n -> n.substring(0, n.length() - SUFFIX.length()))
++                .sorted()
++                .toList();
++    }
++
++    /** Whether the user turned the ROM restrictions for {@code packageName} off. */
++    static boolean isDisabled(@NonNull ContentResolver cr, @NonNull String packageName,
++            @UserIdInt int userId) {
++        final String value = Settings.Secure.getStringForUser(cr, SETTING, userId);
++        if (TextUtils.isEmpty(value)) {
++            return false;
++        }
++        return Arrays.asList(value.split(":")).contains(packageName);
++    }
++
++    /**
++     * Sends ACTION_APPLICATION_RESTRICTIONS_CHANGED to every app with a ROM file, for the
++     * user whose setting changed, whenever {@link #SETTING} changes.
++     */
++    static void observe(@NonNull Context context, @NonNull Handler handler) {
++        if (packages().isEmpty()) {
++            return;
++        }
++        final ContentObserver observer = new ContentObserver(handler) {
++            @Override
++            public void onChange(boolean selfChange, @NonNull Collection<Uri> uris, int flags,
++                    @UserIdInt int userId) {
++                for (String pkg : packages()) {
++                    final Intent intent = new Intent(Intent.ACTION_APPLICATION_RESTRICTIONS_CHANGED);
++                    intent.setPackage(pkg);
++                    intent.addFlags(Intent.FLAG_RECEIVER_REGISTERED_ONLY);
++                    context.sendBroadcastAsUser(intent, UserHandle.of(userId));
++                }
++                Slog.i(TAG, "app policies changed for user " + userId + ": "
++                        + Settings.Secure.getStringForUser(context.getContentResolver(),
++                                SETTING, userId));
++            }
++        };
++        context.getContentResolver().registerContentObserverAsUser(
++                Settings.Secure.getUriFor(SETTING), false, observer, UserHandle.ALL);
++    }
++}
+diff --git a/services/core/java/com/android/server/pm/UserManagerService.java b/services/core/java/com/android/server/pm/UserManagerService.java
+index bb27e7de63..3b8aad39a0 100644
+--- a/services/core/java/com/android/server/pm/UserManagerService.java
++++ b/services/core/java/com/android/server/pm/UserManagerService.java
+@@ -1277,6 +1277,8 @@ public class UserManagerService extends IUserManager.Stub {
+             autoLockPrivateSpace();
+         }
+ 
++        RomAppPolicies.observe(mContext, mHandler);
++
+         showHsumNotificationIfNeeded();
+ 
+         if (UserManagerInternal.shouldShowNotificationForBackgroundUserSounds()) {
+@@ -7561,7 +7563,8 @@ public class UserManagerService extends IUserManager.Stub {
+                 restrictions = dpmi.getApplicationRestrictionsPerAdminForUser(packageName, userId);
+             }
+             if (restrictions == null || restrictions.isEmpty()) {
+-                return Bundle.EMPTY;
++                final Bundle rom = readRomAppPolicy(packageName, userId);
++                return rom != null ? rom : Bundle.EMPTY;
+             }
+             int size = restrictions.size();
+             if (size > 1) {
+@@ -7571,9 +7574,40 @@ public class UserManagerService extends IUserManager.Stub {
+             return restrictions.getFirst();
+         }
+ 
++        final Bundle restrictions;
+         synchronized (mAppRestrictionsLock) {
+             // Read the restrictions from XML
+-            return readApplicationRestrictionsLAr(packageName, userId);
++            restrictions = readApplicationRestrictionsLAr(packageName, userId);
++        }
++        if (restrictions.isEmpty()) {
++            final Bundle rom = readRomAppPolicy(packageName, userId);
++            if (rom != null) {
++                return rom;
++            }
++        }
++        return restrictions;
++    }
++
++    /**
++     * The ROM's restrictions for an app no admin set any for (RomAppPolicies), or null when
++     * the ROM ships none for it or the user turned them off.
++     */
++    @Nullable
++    private Bundle readRomAppPolicy(String packageName, @UserIdInt int userId) {
++        final File file = RomAppPolicies.fileFor(packageName);
++        if (file == null) {
++            return null;
++        }
++        final long ident = Binder.clearCallingIdentity();
++        try {
++            if (RomAppPolicies.isDisabled(mContext.getContentResolver(), packageName, userId)) {
++                return null;
++            }
++        } finally {
++            Binder.restoreCallingIdentity(ident);
++        }
++        synchronized (mAppRestrictionsLock) {
++            return readApplicationRestrictionsLAr(new AtomicFile(file));
+         }
+     }
+ 
+-- 
+2.43.0
+
