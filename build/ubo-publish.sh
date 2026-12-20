@@ -68,7 +68,7 @@ tar -C "$STAGE/in" -cf - . | docker run --rm -i -v "$VOL":/lin -e ZIP="$zip" -e 
 # Check again outside the container, from the bytes that get uploaded.
 python3 "$here/ubo/crx3.py" verify "$STAGE/out/$crx" "$UBO_ID" >/dev/null
 python3 -c '
-import io, json, sys, zipfile
+import io, json, re, sys, zipfile
 sys.path.insert(0, sys.argv[4])
 import crx3
 eid, payload = crx3.verify(sys.argv[1], sys.argv[3])
@@ -76,8 +76,13 @@ z = zipfile.ZipFile(io.BytesIO(payload))
 m = json.loads(z.read("manifest.json"))
 a = json.loads(z.read("assets/assets.json"))
 assert m["version"] == sys.argv[2], m["version"]
+# uBO treats N.N.N followed by anything as a dev build (js/vapi-common.js)
+assert not re.match(r"^\d+\.\d+\.\d+\D", m.get("version_name") or m["version"]), m.get("version_name")
 assert m["update_url"].endswith("/ubo/updates.xml"), m["update_url"]
-assert "cancunf-blocklist" in a and "off" not in a["cancunf-blocklist"]
+e = a["cancunf-blocklist"]
+# selected on first launch through listMatchesEnvironment, never a "default" (package.py)
+assert e.get("off") is True and re.search(r"\b" + re.escape(e["ua"]) + r"\b", "Mozilla/5.0 (Linux; Android 10; K)", re.I), e
+assert e.get("submitter"), e
 print("checked", eid, m["version"], m["update_url"])
 ' "$STAGE/out/$crx" "$version" "$UBO_ID" "$here/ubo"
 
