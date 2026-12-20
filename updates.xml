@@ -1,0 +1,6 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<gupdate xmlns='http://www.google.com/update2/response' protocol='2.0'>
+  <app appid='bejklehnofkgibkkmmjalbfblpmcolpo'>
+    <updatecheck codebase='https://github.com/coffeegrind123/cancunf-lineage24-hardened/releases/download/ubo-v1.77.4.0/ubo-1.77.4.0.crx' version='1.77.4.0' hash_sha256='0f290bad3367dffc74985051def99a929a56cc06029d2e946f5bbf1d91973a77' />
+  </app>
+</gupdate>
