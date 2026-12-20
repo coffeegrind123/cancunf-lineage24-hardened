@@ -73,7 +73,12 @@ The one policy shipped (`apps/AppSetup/policies/io.github.jqssun.helium.xml`): C
 - **In uBO** the list is on by default for a new install and can be turned off like any other. Two uBO details make that hold, both found on the phone: a version name with anything after `N.N.N` makes uBO a dev build that loads no stock lists, and a list counted as a default is deselected when uBO fetches upstream's `assets.json` minutes after install. The package avoids both ([`build/ubo/package.py`](../build/ubo/package.py)).
 - **Why our list is inside the package:** Chromium on Android reads app restrictions into Chrome policies only, never into an extension's managed storage, so uBO's own admin settings can't be set this way.
 - **Cost, measured:** about 23 MB more memory in uBO's background page (filters 78.9 MB with the list, 55.7 MB without); the list downloads as about 7 MB (gzip) once a day.
+- **Proof on build 69** (2026-12-20): Titanium's `chrome://policy` lists `ExtensionSettings` from source Platform with no test policies set, and uBO `1.77.4.2` is installed as `EXTERNAL_POLICY_DOWNLOAD` from our release. Turning the switch off wrote `app_policies_disabled`, `RomAppPolicies` logged the change, and the running Titanium dropped the policy and removed uBO at once. Turning it back on restored the policy, but Titanium reinstalled uBO only once it was in the foreground (nothing for 2 minutes in the background, then 10 s after opening it).
 - **Proof before the framework part** (build 68, `chrome://policy/test` in Titanium, which an unbranded Chromium allows): force-install from our release, the list selected and still selected after uBO's `assets.json` update, 1,218,773 network filters, a phishing page blocked with "found in: cancunf merged blocklist", and a clean removal when the policy goes.
+
+## Version code
+
+AppSetup's manifest sets its own `versionCode` (device patch 0028, from the build after 69). Without one, Soong stamps the platform SDK level (37) into every build, so an OTA that changes the app leaves its versionCode and `lastUpdateTime` as they were. Launcher3 keys its icon cache on those two values: after build 69 added the launcher icon, the launcher kept showing the blank icon it had cached, while App info showed the right one. Raise the versionCode in every build that changes AppSetup. A phone already showing the blank icon recovers on any `PACKAGE_CHANGED` for the app (as root: `pm disable` and `pm enable` its `.BootReceiver`).
 
 ## Changing a pin
 
