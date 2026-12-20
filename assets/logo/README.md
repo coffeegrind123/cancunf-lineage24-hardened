@@ -38,6 +38,19 @@ Every place in the source tree that showed the LineageOS logo was found by searc
 | Updater device card | `packages/apps/Updater` | `app/src/main/res/drawable/lineage_mark_tight.xml`: the mark cropped to its ink, one colour (the card tints it white); missed by the first search because its name and path data differ, added for build 69 | one colour |
 | Unused platform logo | `packages/apps/LineageParts` | `drawable-nodpi/platlogo_lineage.xml` (nothing references it; replaced so no old logo is left in the build) | n/a |
 
-The bootloader's own splash screen (the `logo` partition) is Motorola's and isn't part of the ROM, so it is left alone.
+## Bootloader splash: can't be replaced
+
+The first screen ("hello moto") is frame 0 of the `logo` partition, drawn by the bootloader (LK). Its format is understood: `build/logo-img.py` repacks both stock images byte for byte and can swap frame 0. But the partition is signed by Motorola-PKI (a cert1/cert2 trailer), and LK checks that signature even with the bootloader unlocked.
+
+Tested on 2026-12-20 (build 68, slot `_a`, with build 67 in `_b`): our frame 0 written into `logo_a` gave a black screen. LK's log (`expdb`):
+
+```
+[SEC] logo cert chain vfy pass
+[SEC] image logo header auth fail. (0x101010)
+panic (caller ...): ASSERT FAILED at (platform/mediatek/common/loader/load_image.c:160): 0
+HALT: action = reboot(0), reason = SW Panic(9)
+```
+
+LK panics and reboots before the A/B logic runs, so the retry count never drops and the phone never falls back to the other slot. It loops on a black screen until the owner enters fastboot (power + volume down). `fastboot flash logo_a <backup>` restored it; the stock splash showed again and both `logo_a` and `logo_b` hashed equal to their backups. Without Motorola's key the splash stays stock. **Never ship a modified `logo` partition.**
 
 To regenerate: `python3 gen_logo.py`, then `python3 render_os.py OUT SRC`, where `SRC/recovery/res-<dpi>/images/` holds recovery's original `logo_image*.png` (the old logo is located and erased in them). The text assets (vector drawables, Lottie) are patches like every other change (`patches/packages_apps_LineageParts`, `patches/packages_apps_SetupWizard`). The binary ones (the boot animation and recovery's PNGs) are plain files under `patches/vendor_lineage/files/` and `patches/bootable_recovery/files/`, which `build/apply-patches.sh` copies over the tree and commits after the patches: a binary diff in a patch is base85 text, and the repository's text checks read it.
