@@ -1,0 +1,62 @@
+name: Blocklist
+# Merges the domain blocklists in lists/sources.txt into one uBlock Origin list
+# (lists/merge.py) every day and publishes it on the "lists" branch:
+#   https://raw.githubusercontent.com/coffeegrind123/cancunf-lineage24-hardened/lists/cancunf-blocklist.txt
+# Our uBlock Origin package for Titanium subscribes to that URL (build/ubo/package.py).
+# The branch holds one commit, replaced on every run, so a ~25 MB file a day
+# doesn't pile up in the repository's history. merge.py refuses to publish a
+# list that shrank below 70% of the last one; the last good list then stays up.
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: lists
+  cancel-in-progress: false
+jobs:
+  merge:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Test the merger
+        run: python3 -m unittest lists/test_merge.py
+      - name: Fetch the last published list
+        run: |
+          mkdir -p prev
+          if curl -fsSL -o prev/cancunf-blocklist.txt \
+              "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/lists/cancunf-blocklist.txt"; then
+            echo "previous list: $(grep -c '^||' prev/cancunf-blocklist.txt) rules"
+          else
+            echo "no previous list"; rm -f prev/cancunf-blocklist.txt
+          fi
+      - name: Merge
+        run: python3 lists/merge.py out --previous prev/cancunf-blocklist.txt
+      - name: Summary
+        if: always()
+        run: |
+          [ -f out/report.json ] || exit 0
+          {
+            echo "### Blocklist"
+            jq -r '"\(.rules) rules, \(.exceptions) exceptions; previous \(.previous_rules // "none")"' out/report.json
+            jq -r '.refused // empty | "**Refused:** \(.)"' out/report.json
+            echo
+            echo "| source | block | allow | skipped | error |"
+            echo "|---|---|---|---|---|"
+            jq -r '.sources[] | "| \(.url) | \(.block // "") | \(.allow // "") | \(.skipped_modifier + .skipped_rule + .skipped_wildcard + .skipped_invalid + (.dropped_top_sites // 0)) | \(.error // "") |"' out/report.json
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish to the lists branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd out
+          git init -q -b lists
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add cancunf-blocklist.txt report.json
+          git commit -q -m "lists: $(jq -r .rules report.json) rules from run ${GITHUB_RUN_ID}"
+          git push -q --force "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" lists

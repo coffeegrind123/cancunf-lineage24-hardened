@@ -1,0 +1,44 @@
+# Sources of the merged blocklist (lists/merge.py). One URL per line, then an
+# optional parser: auto (default: hosts, plain domains, *.wildcard domains and
+# ||domain^ rules, one per line) or metamask-json, then options (top-guard:
+# drop the Tranco top sites from this source). Lines starting with # are
+# comments. The set is the owner's AdGuard set (2026-12-20); changes from it
+# are noted next to the line.
+
+# AdGuard HostlistsRegistry
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_2.txt
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_23.txt
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_12.txt
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_8.txt
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_30.txt
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_31.txt
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_18.txt
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_10.txt
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_9.txt
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_42.txt
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_50.txt
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_7.txt
+https://adguardteam.github.io/HostlistsRegistry/assets/filter_11.txt
+https://adguardteam.github.io/AdGuardSDNSFilter/Filters/filter.txt
+
+# Others
+# urlhaus.abuse.ch/downloads/hostfile/ dropped: 410 Gone since 2026-10-21
+# (exports now need an abuse.ch key); filter_11 above is URLhaus already.
+https://raw.githubusercontent.com/Spam404/lists/master/main-blacklist.txt
+# Was mitchellkrogza/Phishing.Database ALL-phishing-links.txt: the project
+# moved, the links file is gone, and a DNS-style list can use domains only.
+# Its domain list includes bit.ly, gravatar.com and nflxvideo.net, hence
+# top-guard (merge.py).
+https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE.txt auto top-guard
+https://dblw.oisd.nl/basic/
+https://gitlab.com/quidsup/notrack-blocklists/raw/master/notrack-malware.txt
+https://raw.githubusercontent.com/matomo-org/referrer-spam-list/master/spammers.txt
+https://hostfiles.frogeye.fr/firstparty-trackers-hosts.txt
+# Was src/hosts.txt (404): the list is now the blacklist in config.json.
+https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json metamask-json
+https://osint.digitalside.it/Threat-Intel/lists/latestdomains.txt
+https://raw.githubusercontent.com/stamparm/blackbook/master/blackbook.txt
+https://raw.githubusercontent.com/PolishFiltersTeam/KADhosts/master/KADhosts.txt
+https://raw.githubusercontent.com/AdAway/adaway.github.io/master/hosts.txt
+https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext
