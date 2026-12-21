@@ -1,0 +1,1443 @@
+From 0afb0c316dde72bb7d6ed4873e1ace1972279fcb Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Mon, 21 Dec 2026 20:17:21 +0000
+Subject: [PATCH] cancunf: Add the DNS filter app
+
+It downloads the blocklists, by default our merged one, compiles them for
+the DNS resolver, and holds the user's own rules, the apps to leave alone
+and the log of what was blocked. No root and no VPN slot, so the VPN and
+banking apps are unaffected. Off until the user turns it on.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ apps/DnsFilter/Android.bp                     |  22 +
+ apps/DnsFilter/AndroidManifest.xml            |  47 ++
+ .../privapp-permissions-dnsfilter.xml         |   6 +
+ apps/DnsFilter/res/drawable/ic_background.xml |   4 +
+ apps/DnsFilter/res/drawable/ic_foreground.xml |  11 +
+ .../res/mipmap-anydpi-v26/ic_launcher.xml     |   6 +
+ apps/DnsFilter/res/values/strings.xml         |  41 ++
+ .../app/cancunf/dnsfilter/BootReceiver.java   |  16 +
+ .../src/app/cancunf/dnsfilter/Filter.java     |  60 +++
+ .../src/app/cancunf/dnsfilter/Http.java       | 112 ++++
+ .../src/app/cancunf/dnsfilter/ListParser.java | 135 +++++
+ .../app/cancunf/dnsfilter/MainActivity.java   | 490 ++++++++++++++++++
+ .../app/cancunf/dnsfilter/Subscriptions.java  | 118 +++++
+ .../cancunf/dnsfilter/UpdateJobService.java   |  56 ++
+ .../src/app/cancunf/dnsfilter/Updater.java    | 165 ++++++
+ device.mk                                     |   5 +
+ 16 files changed, 1294 insertions(+)
+ create mode 100644 apps/DnsFilter/Android.bp
+ create mode 100644 apps/DnsFilter/AndroidManifest.xml
+ create mode 100644 apps/DnsFilter/privapp-permissions-dnsfilter.xml
+ create mode 100644 apps/DnsFilter/res/drawable/ic_background.xml
+ create mode 100644 apps/DnsFilter/res/drawable/ic_foreground.xml
+ create mode 100644 apps/DnsFilter/res/mipmap-anydpi-v26/ic_launcher.xml
+ create mode 100644 apps/DnsFilter/res/values/strings.xml
+ create mode 100644 apps/DnsFilter/src/app/cancunf/dnsfilter/BootReceiver.java
+ create mode 100644 apps/DnsFilter/src/app/cancunf/dnsfilter/Filter.java
+ create mode 100644 apps/DnsFilter/src/app/cancunf/dnsfilter/Http.java
+ create mode 100644 apps/DnsFilter/src/app/cancunf/dnsfilter/ListParser.java
+ create mode 100644 apps/DnsFilter/src/app/cancunf/dnsfilter/MainActivity.java
+ create mode 100644 apps/DnsFilter/src/app/cancunf/dnsfilter/Subscriptions.java
+ create mode 100644 apps/DnsFilter/src/app/cancunf/dnsfilter/UpdateJobService.java
+ create mode 100644 apps/DnsFilter/src/app/cancunf/dnsfilter/Updater.java
+
+diff --git a/apps/DnsFilter/Android.bp b/apps/DnsFilter/Android.bp
+new file mode 100644
+index 0000000..ac84197
+--- /dev/null
++++ b/apps/DnsFilter/Android.bp
+@@ -0,0 +1,22 @@
++// The DNS filter's settings: downloads and compiles the blocklists, and hands
++// them to DnsFilterService in system_server, which feeds the DNS resolver.
++android_app {
++    name: "DnsFilter",
++    srcs: ["src/**/*.java"],
++    resource_dirs: ["res"],
++    manifest: "AndroidManifest.xml",
++    platform_apis: true,
++    privileged: true,
++    system_ext_specific: true,
++    required: ["privapp-permissions-dnsfilter.xml"],
++    optimize: {
++        enabled: false,
++    },
++}
++
++prebuilt_etc {
++    name: "privapp-permissions-dnsfilter.xml",
++    src: "privapp-permissions-dnsfilter.xml",
++    sub_dir: "permissions",
++    system_ext_specific: true,
++}
+diff --git a/apps/DnsFilter/AndroidManifest.xml b/apps/DnsFilter/AndroidManifest.xml
+new file mode 100644
+index 0000000..228ee25
+--- /dev/null
++++ b/apps/DnsFilter/AndroidManifest.xml
+@@ -0,0 +1,47 @@
++<?xml version="1.0" encoding="utf-8"?>
++<manifest xmlns:android="http://schemas.android.com/apk/res/android"
++    package="app.cancunf.dnsfilter"
++    android:versionCode="1"
++    android:versionName="1">
++    <!-- Bump versionCode with every build that changes this app (docs/10-appsetup.md, "Version
++         code"). -->
++
++    <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
++    <!-- Keeps the daily update job across reboots. -->
++    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
++    <!-- Names the apps in the log and in the list of apps to leave alone. -->
++    <uses-permission android:name="android.permission.QUERY_ALL_PACKAGES" />
++    <!-- Granted by privapp-permissions-dnsfilter.xml. -->
++    <uses-permission android:name="android.permission.MANAGE_DNS_FILTER" />
++
++    <application
++        android:label="@string/app_name"
++        android:icon="@mipmap/ic_launcher"
++        android:allowBackup="false"
++        android:usesCleartextTraffic="false">
++
++        <activity
++            android:name=".MainActivity"
++            android:exported="true"
++            android:launchMode="singleTask">
++            <intent-filter>
++                <action android:name="android.intent.action.MAIN" />
++                <category android:name="android.intent.category.LAUNCHER" />
++            </intent-filter>
++        </activity>
++
++        <service
++            android:name=".UpdateJobService"
++            android:exported="false"
++            android:permission="android.permission.BIND_JOB_SERVICE" />
++
++        <receiver
++            android:name=".BootReceiver"
++            android:exported="false">
++            <intent-filter>
++                <action android:name="android.intent.action.BOOT_COMPLETED" />
++            </intent-filter>
++        </receiver>
++    </application>
++</manifest>
+diff --git a/apps/DnsFilter/privapp-permissions-dnsfilter.xml b/apps/DnsFilter/privapp-permissions-dnsfilter.xml
+new file mode 100644
+index 0000000..51d7c53
+--- /dev/null
++++ b/apps/DnsFilter/privapp-permissions-dnsfilter.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<permissions>
++    <privapp-permissions package="app.cancunf.dnsfilter">
++        <permission name="android.permission.MANAGE_DNS_FILTER" />
++    </privapp-permissions>
++</permissions>
+diff --git a/apps/DnsFilter/res/drawable/ic_background.xml b/apps/DnsFilter/res/drawable/ic_background.xml
+new file mode 100644
+index 0000000..4cf430e
+--- /dev/null
++++ b/apps/DnsFilter/res/drawable/ic_background.xml
+@@ -0,0 +1,4 @@
++<?xml version="1.0" encoding="utf-8"?>
++<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
++    <solid android:color="#16324F" />
++</shape>
+diff --git a/apps/DnsFilter/res/drawable/ic_foreground.xml b/apps/DnsFilter/res/drawable/ic_foreground.xml
+new file mode 100644
+index 0000000..b1b2c8e
+--- /dev/null
++++ b/apps/DnsFilter/res/drawable/ic_foreground.xml
+@@ -0,0 +1,11 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!-- A funnel, inside the adaptive icon's 66dp safe zone. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="108dp"
++    android:height="108dp"
++    android:viewportWidth="108"
++    android:viewportHeight="108">
++    <path
++        android:fillColor="#FFFFFF"
++        android:pathData="M34,36 L74,36 L74,42 L60,58 L60,76 L48,70 L48,58 L34,42 Z" />
++</vector>
+diff --git a/apps/DnsFilter/res/mipmap-anydpi-v26/ic_launcher.xml b/apps/DnsFilter/res/mipmap-anydpi-v26/ic_launcher.xml
+new file mode 100644
+index 0000000..47f3e7b
+--- /dev/null
++++ b/apps/DnsFilter/res/mipmap-anydpi-v26/ic_launcher.xml
+@@ -0,0 +1,6 @@
++<?xml version="1.0" encoding="utf-8"?>
++<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
++    <background android:drawable="@drawable/ic_background" />
++    <foreground android:drawable="@drawable/ic_foreground" />
++    <monochrome android:drawable="@drawable/ic_foreground" />
++</adaptive-icon>
+diff --git a/apps/DnsFilter/res/values/strings.xml b/apps/DnsFilter/res/values/strings.xml
+new file mode 100644
+index 0000000..1be7afa
+--- /dev/null
++++ b/apps/DnsFilter/res/values/strings.xml
+@@ -0,0 +1,41 @@
++<?xml version="1.0" encoding="utf-8"?>
++<resources>
++    <string name="app_name">DNS filter</string>
++    <string name="intro">Blocks ads, trackers and malicious sites in every app by refusing to look up their names. It uses neither root nor the VPN slot. Apps that bring their own encrypted DNS get past it.</string>
++    <string name="enable">Filter DNS lookups</string>
++    <string name="state_off">Off</string>
++    <string name="state_no_list">On, but no blocklist is loaded yet</string>
++    <string name="state_on">On: %1$s names, compiled %2$s\n%3$s of %4$s queries blocked since boot</string>
++    <string name="state_unknown">The DNS resolver did not answer</string>
++    <string name="state_error">The resolver refused a file: %1$s</string>
++    <string name="service_error">The change was not saved: %1$s</string>
++    <string name="update_now">Update lists now</string>
++    <string name="updating">Updating…</string>
++    <string name="lists_title">Lists</string>
++    <string name="lists_summary">Updated daily on an unmetered network. Hosts files, plain domain lists and AdGuard or Adblock lists (||domain^ rules) work.</string>
++    <string name="list_never">Not downloaded yet</string>
++    <string name="list_ok">%1$s names, checked %2$s</string>
++    <string name="list_failed">Failed %1$s: %2$s</string>
++    <string name="list_kept">The last good copy (%1$s names) stays in use.</string>
++    <string name="list_add">Add a list</string>
++    <string name="list_add_hint">https://…</string>
++    <string name="list_bad_url">Enter an https:// address that is not on the list yet</string>
++    <string name="list_remove">Remove this list?</string>
++    <string name="mine_title">Your rules</string>
++    <string name="mine_summary">These win over the lists. A name covers its subdomains.</string>
++    <string name="allowed">Allowed names (%1$d)</string>
++    <string name="blocked">Blocked names (%1$d)</string>
++    <string name="names_hint">One name per line, such as example.com</string>
++    <string name="bad_name">Not a domain name: %1$s</string>
++    <string name="exempt">Apps not filtered (%1$d)</string>
++    <string name="log_title">Recently blocked</string>
++    <string name="log_empty">Nothing yet</string>
++    <string name="log_entry">%1$s\n%2$s, %3$s, %4$d×</string>
++    <string name="log_cname">%1$s (leads to %2$s)</string>
++    <string name="log_allow">Allow this name</string>
++    <string name="log_exempt">Do not filter this app</string>
++    <string name="refresh">Refresh</string>
++    <string name="uid">User ID %1$d</string>
++    <string name="save">Save</string>
++    <string name="remove">Remove</string>
++</resources>
+diff --git a/apps/DnsFilter/src/app/cancunf/dnsfilter/BootReceiver.java b/apps/DnsFilter/src/app/cancunf/dnsfilter/BootReceiver.java
+new file mode 100644
+index 0000000..577f9eb
+--- /dev/null
++++ b/apps/DnsFilter/src/app/cancunf/dnsfilter/BootReceiver.java
+@@ -0,0 +1,16 @@
++package app.cancunf.dnsfilter;
++
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++
++/** Schedules the daily list update, so it runs even if the app was never opened. */
++public class BootReceiver extends BroadcastReceiver {
++
++    @Override
++    public void onReceive(Context ctx, Intent intent) {
++        if (Intent.ACTION_BOOT_COMPLETED.equals(intent.getAction())) {
++            UpdateJobService.schedule(ctx);
++        }
++    }
++}
+diff --git a/apps/DnsFilter/src/app/cancunf/dnsfilter/Filter.java b/apps/DnsFilter/src/app/cancunf/dnsfilter/Filter.java
+new file mode 100644
+index 0000000..dcd6e37
+--- /dev/null
++++ b/apps/DnsFilter/src/app/cancunf/dnsfilter/Filter.java
+@@ -0,0 +1,60 @@
++package app.cancunf.dnsfilter;
++
++import android.ext.dnsfilter.DnsFilterConfig;
++import android.ext.dnsfilter.DnsFilterStatus;
++import android.ext.dnsfilter.IDnsFilterManager;
++import android.os.ParcelFileDescriptor;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++
++import java.io.File;
++import java.io.IOException;
++import java.util.function.Consumer;
++
++/** DnsFilterService in system_server. */
++final class Filter {
++
++    private static final String SERVICE = "dns_filter";
++
++    static DnsFilterConfig config() {
++        try {
++            return service().getConfig();
++        } catch (RemoteException e) {
++            throw new IllegalStateException("system_server is gone", e);
++        }
++    }
++
++    /** @throws IllegalArgumentException if a name in it isn't a domain name */
++    static void edit(Consumer<DnsFilterConfig> change) {
++        try {
++            DnsFilterConfig config = service().getConfig();
++            change.accept(config);
++            service().setConfig(config);
++        } catch (RemoteException e) {
++            throw new IllegalStateException("system_server is gone", e);
++        }
++    }
++
++    static DnsFilterStatus status() {
++        try {
++            return service().getStatus();
++        } catch (RemoteException e) {
++            throw new IllegalStateException("system_server is gone", e);
++        }
++    }
++
++    static void setBlocklist(File table) throws IOException {
++        try (ParcelFileDescriptor fd =
++                ParcelFileDescriptor.open(table, ParcelFileDescriptor.MODE_READ_ONLY)) {
++            service().setBlocklist(fd);
++        } catch (RemoteException e) {
++            throw new IllegalStateException("system_server is gone", e);
++        }
++    }
++
++    private static IDnsFilterManager service() {
++        return IDnsFilterManager.Stub.asInterface(ServiceManager.getService(SERVICE));
++    }
++
++    private Filter() {}
++}
+diff --git a/apps/DnsFilter/src/app/cancunf/dnsfilter/Http.java b/apps/DnsFilter/src/app/cancunf/dnsfilter/Http.java
+new file mode 100644
+index 0000000..53602c8
+--- /dev/null
++++ b/apps/DnsFilter/src/app/cancunf/dnsfilter/Http.java
+@@ -0,0 +1,112 @@
++package app.cancunf.dnsfilter;
++
++import java.io.FilterInputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.net.HttpURLConnection;
++import java.net.URI;
++import java.net.URISyntaxException;
++
++/** HTTPS-only GET with a size limit, skipped when the server still has the version we know. */
++final class Http {
++
++    private static final int CONNECT_TIMEOUT_MS = 20_000;
++    private static final int READ_TIMEOUT_MS = 60_000;
++    private static final int MAX_REDIRECTS = 5;
++    // Generic client name: requests carry nothing that identifies the user or device.
++    private static final String USER_AGENT = "DnsFilter";
++
++    interface Reader<T> {
++        T read(InputStream in) throws IOException;
++    }
++
++    /** body is null when the server answered 304 Not Modified. */
++    record Result<T>(T body, String etag) {}
++
++    static <T> Result<T> get(String url, String etag, long maxBytes, Reader<T> reader)
++            throws IOException {
++        HttpURLConnection c = open(url, etag);
++        try {
++            if (c.getResponseCode() == HttpURLConnection.HTTP_NOT_MODIFIED) {
++                return new Result<>(null, etag);
++            }
++            try (InputStream in = new Limited(c.getInputStream(), maxBytes)) {
++                return new Result<>(reader.read(in), c.getHeaderField("ETag"));
++            }
++        } finally {
++            c.disconnect();
++        }
++    }
++
++    private static HttpURLConnection open(String url, String etag) throws IOException {
++        URI current;
++        try {
++            current = new URI(url);
++        } catch (URISyntaxException e) {
++            throw new IOException("malformed URL", e);
++        }
++        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
++            if (!"https".equalsIgnoreCase(current.getScheme())) {
++                throw new IOException("refusing non-HTTPS URL: " + current);
++            }
++            HttpURLConnection c = (HttpURLConnection) current.toURL().openConnection();
++            c.setConnectTimeout(CONNECT_TIMEOUT_MS);
++            c.setReadTimeout(READ_TIMEOUT_MS);
++            // Redirects are followed by hand so every hop is checked for HTTPS.
++            c.setInstanceFollowRedirects(false);
++            c.setRequestProperty("User-Agent", USER_AGENT);
++            if (etag != null) {
++                c.setRequestProperty("If-None-Match", etag);
++            }
++            int code = c.getResponseCode();
++            if (code == HttpURLConnection.HTTP_OK
++                    || (code == HttpURLConnection.HTTP_NOT_MODIFIED && etag != null)) {
++                return c;
++            }
++            String location = c.getHeaderField("Location");
++            c.disconnect();
++            if (code < 300 || code >= 400 || location == null) {
++                throw new IOException("HTTP " + code);
++            }
++            try {
++                current = current.resolve(new URI(location));
++            } catch (URISyntaxException e) {
++                throw new IOException("malformed redirect: " + location, e);
++            }
++        }
++        throw new IOException("too many redirects");
++    }
++
++    /** Fails, rather than ends, at the limit: half a list must not pass for a whole one. */
++    private static final class Limited extends FilterInputStream {
++        private long left;
++
++        Limited(InputStream in, long max) {
++            super(in);
++            left = max;
++        }
++
++        @Override
++        public int read() throws IOException {
++            int b = super.read();
++            count(b < 0 ? 0 : 1);
++            return b;
++        }
++
++        @Override
++        public int read(byte[] buf, int off, int len) throws IOException {
++            int n = super.read(buf, off, len);
++            count(Math.max(n, 0));
++            return n;
++        }
++
++        private void count(int n) throws IOException {
++            left -= n;
++            if (left < 0) {
++                throw new IOException("list too large");
++            }
++        }
++    }
++
++    private Http() {}
++}
+diff --git a/apps/DnsFilter/src/app/cancunf/dnsfilter/ListParser.java b/apps/DnsFilter/src/app/cancunf/dnsfilter/ListParser.java
+new file mode 100644
+index 0000000..370a8aa
+--- /dev/null
++++ b/apps/DnsFilter/src/app/cancunf/dnsfilter/ListParser.java
+@@ -0,0 +1,135 @@
++package app.cancunf.dnsfilter;
++
++import android.ext.dnsfilter.DnsFilterTable;
++
++import java.io.BufferedReader;
++import java.io.IOException;
++import java.util.Arrays;
++import java.util.Set;
++
++/**
++ * Reads one blocklist into hashes: hosts files, plain domains, "*.domain" and "||domain^" rules.
++ *
++ * The rules are those of parse_auto() in the repository's lists/merge.py, and CI compares the two.
++ * An entry covers the domain and its subdomains, "@@||domain^" allows them again, and anything
++ * that isn't a plain statement about a domain is skipped (URL and regex rules, and rules with
++ * AdGuard's DNS modifiers other than $important).
++ */
++final class ListParser {
++
++    private static final Set<String> HOST_IPS = Set.of("0.0.0.0", "127.0.0.1", "::", "::1", "0",
++            "255.255.255.255", "fe80::1%lo0", "ff00::0", "ff02::1", "ff02::2", "ff02::3");
++    private static final String NOT_A_DOMAIN = "localhost.localdomain";
++    // Longer lines hold no single domain; this bounds what a broken server can make us buffer.
++    private static final int MAX_LINE = 4096;
++
++    private final DnsFilterTable.Hasher hasher = new DnsFilterTable.Hasher();
++    private final Hashes block = new Hashes();
++    private final Hashes allow = new Hashes();
++
++    /** A growing array; a list has up to a million entries. */
++    private static final class Hashes {
++        long[] values = new long[1024];
++        int size;
++
++        void add(long v) {
++            if (size == values.length) {
++                values = Arrays.copyOf(values, size * 2);
++            }
++            values[size++] = v;
++        }
++
++        long[] toArray() {
++            return Arrays.copyOf(values, size);
++        }
++    }
++
++    static DnsFilterTable parse(BufferedReader in) throws IOException {
++        ListParser p = new ListParser();
++        StringBuilder line = new StringBuilder();
++        boolean tooLong = false;
++        int c;
++        while ((c = in.read()) >= 0) {
++            if (c != '\n' && c != '\r') {
++                if (line.length() < MAX_LINE) {
++                    line.append((char) c);
++                } else {
++                    tooLong = true;
++                }
++                continue;
++            }
++            if (!tooLong) {
++                p.line(line.toString());
++            }
++            line.setLength(0);
++            tooLong = false;
++        }
++        if (!tooLong) {
++            p.line(line.toString());
++        }
++
++        DnsFilterTable t = new DnsFilterTable();
++        t.block = p.block.toArray();
++        t.allow = p.allow.toArray();
++        return t;
++    }
++
++    private void line(String raw) {
++        String line = raw.trim();
++        if (line.isEmpty() || "!#[".indexOf(line.charAt(0)) >= 0) {
++            return;
++        }
++        int comment = line.indexOf(" #");
++        if (comment >= 0) {
++            line = line.substring(0, comment).trim();
++        }
++
++        boolean exception = line.startsWith("@@");
++        if (line.startsWith("||", exception ? 2 : 0)) {
++            rule(line.substring(exception ? 4 : 2), exception ? allow : block);
++            return;
++        }
++        if (exception || line.startsWith("|") || line.startsWith("/") || line.contains("://")
++                || line.contains("$")) {
++            return;
++        }
++
++        String[] fields = line.split("\\s+");
++        if (fields.length == 1) {
++            add(fields[0], block);
++        } else if (HOST_IPS.contains(fields[0])) {
++            for (int i = 1; i < fields.length; i++) {
++                add(fields[i], block);
++            }
++        }
++    }
++
++    /** What follows "||": domain, then optionally "^", "|" and "$modifiers". */
++    private void rule(String rule, Hashes target) {
++        int dollar = rule.indexOf('$');
++        if (dollar >= 0) {
++            if (!rule.substring(dollar + 1).equals("important")) {
++                return;
++            }
++            rule = rule.substring(0, dollar);
++        }
++        if (rule.endsWith("|")) {
++            rule = rule.substring(0, rule.length() - 1);
++        }
++        if (rule.endsWith("^")) {
++            rule = rule.substring(0, rule.length() - 1);
++        }
++        addDomain(rule, target);
++    }
++
++    private void add(String name, Hashes target) {
++        addDomain(name.startsWith("*.") ? name.substring(2) : name, target);
++    }
++
++    private void addDomain(String name, Hashes target) {
++        String domain = DnsFilterTable.normalize(name);
++        if (domain != null && !domain.equals(NOT_A_DOMAIN)) {
++            target.add(hasher.hash(domain));
++        }
++    }
++}
+diff --git a/apps/DnsFilter/src/app/cancunf/dnsfilter/MainActivity.java b/apps/DnsFilter/src/app/cancunf/dnsfilter/MainActivity.java
+new file mode 100644
+index 0000000..4ed70d4
+--- /dev/null
++++ b/apps/DnsFilter/src/app/cancunf/dnsfilter/MainActivity.java
+@@ -0,0 +1,490 @@
++package app.cancunf.dnsfilter;
++
++import android.app.Activity;
++import android.app.AlertDialog;
++import android.content.pm.ApplicationInfo;
++import android.content.pm.PackageManager;
++import android.ext.dnsfilter.DnsFilterConfig;
++import android.ext.dnsfilter.DnsFilterEvent;
++import android.ext.dnsfilter.DnsFilterStatus;
++import android.ext.dnsfilter.DnsFilterTable;
++import android.os.Bundle;
++import android.os.Process;
++import android.text.InputType;
++import android.text.format.DateUtils;
++import android.util.TypedValue;
++import android.view.View;
++import android.widget.Button;
++import android.widget.CheckBox;
++import android.widget.EditText;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.Switch;
++import android.widget.TextView;
++import android.widget.Toast;
++
++import java.io.IOException;
++import java.net.URI;
++import java.net.URISyntaxException;
++import java.text.Collator;
++import java.text.NumberFormat;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++import java.util.function.BiConsumer;
++import java.util.function.Consumer;
++
++/** The filter's switch, lists, own rules and log. */
++public class MainActivity extends Activity {
++
++    private static final String SELF = "app.cancunf.dnsfilter";
++
++    /** Everything the screen shows, read off the main thread. */
++    private record State(DnsFilterConfig config, DnsFilterStatus status,
++            List<Subscriptions.Item> lists) {}
++
++    private interface Work {
++        void run() throws IOException;
++    }
++
++    private record AppEntry(String pkg, String label) {}
++
++    private final ExecutorService worker = Executors.newSingleThreadExecutor();
++    private State state;
++    private boolean updating;
++
++    private ScrollView scroll;
++    private Switch enable;
++    private TextView status;
++    private Button update;
++    private LinearLayout lists;
++    private Button allowed;
++    private Button blocked;
++    private Button exempt;
++    private LinearLayout log;
++
++    @Override
++    protected void onCreate(Bundle saved) {
++        super.onCreate(saved);
++        UpdateJobService.schedule(this);
++
++        int pad = dp(16);
++        LinearLayout root = new LinearLayout(this);
++        root.setOrientation(LinearLayout.VERTICAL);
++        root.setPadding(pad, pad, pad, pad);
++
++        root.addView(text(getString(R.string.intro)));
++        enable = new Switch(this);
++        enable.setText(R.string.enable);
++        enable.setTextAppearance(android.R.style.TextAppearance_Material_Title);
++        enable.setPadding(0, pad, 0, dp(8));
++        enable.setOnClickListener(v -> setEnabled(enable.isChecked()));
++        root.addView(enable);
++        status = text("");
++        root.addView(status);
++        update = button(root, v -> update());
++
++        title(root, R.string.lists_title);
++        root.addView(text(getString(R.string.lists_summary)));
++        lists = section(root);
++        button(root, v -> addList()).setText(R.string.list_add);
++
++        title(root, R.string.mine_title);
++        root.addView(text(getString(R.string.mine_summary)));
++        allowed = button(root, v -> editNames(R.string.allowed, state.config.allowedDomains,
++                (config, names) -> config.allowedDomains = names));
++        blocked = button(root, v -> editNames(R.string.blocked, state.config.blockedDomains,
++                (config, names) -> config.blockedDomains = names));
++        exempt = button(root, v -> chooseApps());
++
++        title(root, R.string.log_title);
++        log = section(root);
++        button(root, v -> refresh()).setText(R.string.refresh);
++
++        scroll = new ScrollView(this);
++        scroll.setFitsSystemWindows(true);
++        scroll.addView(root);
++        setContentView(scroll);
++        // Nothing to tap until the first state is in.
++        scroll.setVisibility(View.INVISIBLE);
++    }
++
++    @Override
++    protected void onResume() {
++        super.onResume();
++        refresh();
++    }
++
++    @Override
++    protected void onDestroy() {
++        worker.shutdown();
++        super.onDestroy();
++    }
++
++    /** Runs a change off the main thread, reports a failure, and shows the new state. */
++    private void run(Work work) {
++        worker.execute(() -> {
++            String error = null;
++            try {
++                work.run();
++            } catch (IOException | IllegalArgumentException | IllegalStateException e) {
++                error = getString(R.string.service_error, e.getMessage());
++            }
++            State s = new State(Filter.config(), Filter.status(), Subscriptions.load(this));
++            String shown = error;
++            runOnUiThread(() -> {
++                if (isDestroyed()) {
++                    return;
++                }
++                if (shown != null) {
++                    Toast.makeText(this, shown, Toast.LENGTH_LONG).show();
++                }
++                show(s);
++            });
++        });
++    }
++
++    private void refresh() {
++        run(() -> {});
++    }
++
++    private void edit(Consumer<DnsFilterConfig> change) {
++        run(() -> Filter.edit(change));
++    }
++
++    private void setEnabled(boolean on) {
++        edit(config -> config.enabled = on);
++        // First use: there is no list yet, and the daily job may be a day away.
++        if (on && state.lists.stream().anyMatch(item -> item.enabled && item.checked == 0)) {
++            update();
++        }
++    }
++
++    private void update() {
++        updating = true;
++        showUpdating();
++        run(() -> {
++            try {
++                Updater.update(getApplicationContext());
++            } finally {
++                runOnUiThread(() -> {
++                    updating = false;
++                    showUpdating();
++                });
++            }
++        });
++    }
++
++    private void show(State s) {
++        state = s;
++        enable.setChecked(s.config.enabled);
++        status.setText(describe(s));
++        showUpdating();
++
++        lists.removeAllViews();
++        for (Subscriptions.Item item : s.lists) {
++            CheckBox box = new CheckBox(this);
++            box.setText(item.url);
++            box.setChecked(item.enabled);
++            box.setOnClickListener(v -> switchList(item, box.isChecked()));
++            box.setOnLongClickListener(v -> {
++                removeList(item);
++                return true;
++            });
++            lists.addView(box);
++            TextView summary = text(describe(item));
++            summary.setPadding(dp(32), 0, 0, dp(8));
++            lists.addView(summary);
++        }
++
++        allowed.setText(getString(R.string.allowed, s.config.allowedDomains.size()));
++        blocked.setText(getString(R.string.blocked, s.config.blockedDomains.size()));
++        exempt.setText(getString(R.string.exempt, s.config.exemptPackages.size()));
++
++        log.removeAllViews();
++        for (DnsFilterEvent event : s.status.events) {
++            TextView row = text(getString(R.string.log_entry, name(event), appName(event.uid),
++                    ago(event.time), event.count));
++            row.setPadding(0, dp(6), 0, dp(6));
++            row.setOnClickListener(v -> onLogEntry(event));
++            log.addView(row);
++        }
++        if (s.status.events.isEmpty()) {
++            log.addView(text(getString(R.string.log_empty)));
++        }
++        scroll.setVisibility(View.VISIBLE);
++    }
++
++    private void showUpdating() {
++        update.setEnabled(!updating);
++        update.setText(updating ? R.string.updating : R.string.update_now);
++    }
++
++    private String describe(State s) {
++        DnsFilterStatus st = s.status;
++        String text;
++        if (!st.available) {
++            text = getString(R.string.state_unknown);
++        } else if (!st.active) {
++            text = getString(R.string.state_off);
++        } else if (st.listSize <= 0) {
++            text = getString(R.string.state_no_list);
++        } else {
++            text = getString(R.string.state_on, number(st.listSize), ago(st.listCreated),
++                    number(st.blocked), number(st.queries));
++        }
++        return st.error == null ? text : text + "\n" + getString(R.string.state_error, st.error);
++    }
++
++    private String describe(Subscriptions.Item item) {
++        String text;
++        if (item.error != null) {
++            text = getString(R.string.list_failed, ago(item.failed), item.error);
++            if (item.size >= 0) {
++                text += "\n" + getString(R.string.list_kept, number(item.size));
++            }
++        } else if (item.checked == 0) {
++            text = getString(R.string.list_never);
++        } else {
++            text = getString(R.string.list_ok, number(item.size), ago(item.checked));
++        }
++        return text;
++    }
++
++    private void switchList(Subscriptions.Item item, boolean on) {
++        run(() -> {
++            Subscriptions.editOne(this, item.url, saved -> saved.enabled = on);
++            Updater.compile(getApplicationContext());
++        });
++        if (on && item.checked == 0) {
++            update();
++        }
++    }
++
++    private void addList() {
++        EditText input = new EditText(this);
++        input.setHint(R.string.list_add_hint);
++        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
++        dialog(R.string.list_add, input, () -> {
++            String url = input.getText().toString().trim();
++            if (!isHttps(url) || state.lists.stream().anyMatch(item -> item.url.equals(url))) {
++                Toast.makeText(this, R.string.list_bad_url, Toast.LENGTH_LONG).show();
++                return false;
++            }
++            Subscriptions.edit(this, items -> items.add(new Subscriptions.Item(url)));
++            update();
++            return true;
++        });
++    }
++
++    private static boolean isHttps(String url) {
++        try {
++            URI uri = new URI(url);
++            return "https".equalsIgnoreCase(uri.getScheme()) && uri.getHost() != null;
++        } catch (URISyntaxException e) {
++            return false;
++        }
++    }
++
++    private void removeList(Subscriptions.Item item) {
++        new AlertDialog.Builder(this)
++                .setTitle(R.string.list_remove)
++                .setMessage(item.url)
++                .setNegativeButton(android.R.string.cancel, null)
++                .setPositiveButton(R.string.remove, (d, which) -> run(() -> {
++                    Subscriptions.edit(this, items -> items.removeIf(i -> i.url.equals(item.url)));
++                    Updater.compile(getApplicationContext());
++                }))
++                .show();
++    }
++
++    private void editNames(int title, List<String> names,
++            BiConsumer<DnsFilterConfig, List<String>> set) {
++        EditText input = new EditText(this);
++        input.setHint(R.string.names_hint);
++        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
++                | InputType.TYPE_TEXT_VARIATION_URI);
++        input.setMinLines(4);
++        input.setMaxLines(12);
++        input.setText(String.join("\n", names));
++        dialog(getString(title, names.size()), input, () -> {
++            List<String> edited = new ArrayList<>();
++            for (String line : input.getText().toString().split("\n")) {
++                if (line.isBlank()) {
++                    continue;
++                }
++                String name = DnsFilterTable.normalize(line);
++                if (name == null) {
++                    Toast.makeText(this, getString(R.string.bad_name, line.trim()),
++                            Toast.LENGTH_LONG).show();
++                    return false;
++                }
++                if (!edited.contains(name)) {
++                    edited.add(name);
++                }
++            }
++            edit(config -> set.accept(config, edited));
++            return true;
++        });
++    }
++
++    private void chooseApps() {
++        List<String> chosen = new ArrayList<>(state.config.exemptPackages);
++        PackageManager pm = getPackageManager();
++        worker.execute(() -> {
++            List<AppEntry> apps = new ArrayList<>();
++            for (ApplicationInfo info : pm.getInstalledApplications(
++                    PackageManager.ApplicationInfoFlags.of(0))) {
++                // The system's own lookups are never filtered.
++                boolean filtered = Process.isApplicationUid(info.uid);
++                if (filtered && !info.packageName.equals(SELF)) {
++                    apps.add(new AppEntry(info.packageName, info.loadLabel(pm).toString()));
++                }
++            }
++            Collator collator = Collator.getInstance();
++            apps.sort((a, b) -> {
++                // The chosen ones first, then by name.
++                int byChoice = Boolean.compare(chosen.contains(b.pkg), chosen.contains(a.pkg));
++                return byChoice != 0 ? byChoice : collator.compare(a.label, b.label);
++            });
++            runOnUiThread(() -> {
++                if (!isDestroyed()) {
++                    showApps(apps, chosen);
++                }
++            });
++        });
++    }
++
++    private void showApps(List<AppEntry> apps, List<String> chosen) {
++        CharSequence[] labels = apps.stream().map(AppEntry::label).toArray(CharSequence[]::new);
++        boolean[] checked = new boolean[apps.size()];
++        for (int i = 0; i < checked.length; i++) {
++            checked[i] = chosen.contains(apps.get(i).pkg);
++        }
++        new AlertDialog.Builder(this)
++                .setTitle(getString(R.string.exempt, chosen.size()))
++                .setMultiChoiceItems(labels, checked, (d, i, on) -> {
++                    chosen.remove(apps.get(i).pkg);
++                    if (on) {
++                        chosen.add(apps.get(i).pkg);
++                    }
++                })
++                .setNegativeButton(android.R.string.cancel, null)
++                .setPositiveButton(R.string.save,
++                        (d, which) -> edit(config -> config.exemptPackages = chosen))
++                .show();
++    }
++
++    private void onLogEntry(DnsFilterEvent event) {
++        String[] packages = getPackageManager().getPackagesForUid(event.uid);
++        List<CharSequence> actions = new ArrayList<>();
++        actions.add(getString(R.string.log_allow));
++        if (packages != null) {
++            actions.add(getString(R.string.log_exempt));
++        }
++        new AlertDialog.Builder(this)
++                .setTitle(name(event))
++                .setItems(actions.toArray(new CharSequence[0]), (d, which) -> {
++                    if (which == 0) {
++                        // The name the app asked for: that also lets its CNAME target through.
++                        edit(config -> addOnce(config.allowedDomains, event.name));
++                    } else {
++                        // Packages that share a user ID share the exemption.
++                        edit(config -> addOnce(config.exemptPackages, packages[0]));
++                    }
++                })
++                .show();
++    }
++
++    private static void addOnce(List<String> list, String value) {
++        if (!list.contains(value)) {
++            list.add(value);
++        }
++    }
++
++    private String name(DnsFilterEvent event) {
++        return event.cname == null ? event.name
++                : getString(R.string.log_cname, event.name, event.cname);
++    }
++
++    private String appName(int uid) {
++        PackageManager pm = getPackageManager();
++        String[] packages = pm.getPackagesForUid(uid);
++        if (packages == null) {
++            return getString(R.string.uid, uid);
++        }
++        try {
++            return pm.getApplicationInfo(packages[0], PackageManager.ApplicationInfoFlags.of(0))
++                    .loadLabel(pm).toString();
++        } catch (PackageManager.NameNotFoundException e) {
++            return packages[0]; // installed in another profile only
++        }
++    }
++
++    private static String ago(long time) {
++        return DateUtils.getRelativeTimeSpanString(time, System.currentTimeMillis(),
++                DateUtils.MINUTE_IN_MILLIS).toString();
++    }
++
++    private static String number(long n) {
++        return NumberFormat.getIntegerInstance().format(n);
++    }
++
++    private interface OnSave {
++        /** Returns false to keep the dialog open. */
++        boolean save();
++    }
++
++    private void dialog(int title, View content, OnSave onSave) {
++        dialog(getString(title), content, onSave);
++    }
++
++    private void dialog(String title, View content, OnSave onSave) {
++        AlertDialog dialog = new AlertDialog.Builder(this)
++                .setTitle(title)
++                .setView(content)
++                .setNegativeButton(android.R.string.cancel, null)
++                .setPositiveButton(R.string.save, null)
++                .create();
++        dialog.show();
++        // Set here because a listener given to the builder always closes the dialog.
++        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v -> {
++            if (onSave.save()) {
++                dialog.dismiss();
++            }
++        });
++    }
++
++    private TextView text(String s) {
++        TextView view = new TextView(this);
++        view.setText(s);
++        return view;
++    }
++
++    private void title(LinearLayout root, int text) {
++        TextView view = text(getString(text));
++        view.setTextAppearance(android.R.style.TextAppearance_Material_Title);
++        view.setPadding(0, dp(32), 0, dp(4));
++        root.addView(view);
++    }
++
++    private LinearLayout section(LinearLayout root) {
++        LinearLayout view = new LinearLayout(this);
++        view.setOrientation(LinearLayout.VERTICAL);
++        root.addView(view);
++        return view;
++    }
++
++    private Button button(LinearLayout root, View.OnClickListener onClick) {
++        Button view = new Button(this);
++        view.setOnClickListener(onClick);
++        root.addView(view);
++        return view;
++    }
++
++    private int dp(int v) {
++        return (int) TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v,
++                getResources().getDisplayMetrics());
++    }
++}
+diff --git a/apps/DnsFilter/src/app/cancunf/dnsfilter/Subscriptions.java b/apps/DnsFilter/src/app/cancunf/dnsfilter/Subscriptions.java
+new file mode 100644
+index 0000000..c2e82ec
+--- /dev/null
++++ b/apps/DnsFilter/src/app/cancunf/dnsfilter/Subscriptions.java
+@@ -0,0 +1,118 @@
++package app.cancunf.dnsfilter;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++
++import org.json.JSONArray;
++import org.json.JSONException;
++import org.json.JSONObject;
++
++import java.util.ArrayList;
++import java.util.List;
++import java.util.function.Consumer;
++
++/** The blocklists the user subscribes to, and how their last download went. */
++final class Subscriptions {
++
++    // Merged daily from the sources in the repository's lists/sources.txt.
++    private static final String DEFAULT_URL =
++            "https://raw.githubusercontent.com/coffeegrind123/cancunf-lineage24-hardened/lists/cancunf-blocklist.txt";
++
++    private static final String PREFS = "lists";
++    private static final String KEY = "lists";
++
++    static final class Item {
++        final String url;
++        boolean enabled = true;
++        /** The server's version of the stored copy, for a conditional request; or null. */
++        String etag;
++        /** Names in the stored copy, or -1 without one. */
++        int size = -1;
++        /** When the server last confirmed or replaced the stored copy, or 0. */
++        long checked;
++        /** Why the last download failed and when, or null and 0. */
++        String error;
++        long failed;
++
++        Item(String url) {
++            this.url = url;
++        }
++    }
++
++    // The activity and the update job both change the lists.
++    private static final Object LOCK = new Object();
++
++    interface Change {
++        void apply(List<Item> items);
++    }
++
++    static List<Item> load(Context ctx) {
++        synchronized (LOCK) {
++            String json = prefs(ctx).getString(KEY, null);
++            List<Item> items = new ArrayList<>();
++            if (json == null) {
++                items.add(new Item(DEFAULT_URL));
++                return items;
++            }
++            try {
++                JSONArray array = new JSONArray(json);
++                for (int i = 0; i < array.length(); i++) {
++                    JSONObject o = array.getJSONObject(i);
++                    Item item = new Item(o.getString("url"));
++                    item.enabled = o.getBoolean("enabled");
++                    item.etag = o.has("etag") ? o.getString("etag") : null;
++                    item.size = o.getInt("size");
++                    item.checked = o.getLong("checked");
++                    item.error = o.has("error") ? o.getString("error") : null;
++                    item.failed = o.getLong("failed");
++                    items.add(item);
++                }
++            } catch (JSONException e) {
++                throw new IllegalStateException("damaged list settings", e);
++            }
++            return items;
++        }
++    }
++
++    /** Reads, changes and saves the lists in one step. */
++    static void edit(Context ctx, Change change) {
++        synchronized (LOCK) {
++            List<Item> items = load(ctx);
++            change.apply(items);
++            JSONArray array = new JSONArray();
++            try {
++                for (Item item : items) {
++                    // put() leaves out a null value.
++                    array.put(new JSONObject()
++                            .put("url", item.url)
++                            .put("enabled", item.enabled)
++                            .put("etag", item.etag)
++                            .put("size", item.size)
++                            .put("checked", item.checked)
++                            .put("error", item.error)
++                            .put("failed", item.failed));
++                }
++            } catch (JSONException e) {
++                throw new AssertionError(e);
++            }
++            prefs(ctx).edit().putString(KEY, array.toString()).commit();
++        }
++    }
++
++    /** Changes one list, if it is still there. */
++    static void editOne(Context ctx, String url, Consumer<Item> change) {
++        edit(ctx, items -> {
++            for (Item item : items) {
++                if (item.url.equals(url)) {
++                    change.accept(item);
++                }
++            }
++        });
++    }
++
++    private static SharedPreferences prefs(Context ctx) {
++        return ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
++    }
++
++    private Subscriptions() {}
++}
+diff --git a/apps/DnsFilter/src/app/cancunf/dnsfilter/UpdateJobService.java b/apps/DnsFilter/src/app/cancunf/dnsfilter/UpdateJobService.java
+new file mode 100644
+index 0000000..554eb03
+--- /dev/null
++++ b/apps/DnsFilter/src/app/cancunf/dnsfilter/UpdateJobService.java
+@@ -0,0 +1,56 @@
++package app.cancunf.dnsfilter;
++
++import android.app.job.JobInfo;
++import android.app.job.JobParameters;
++import android.app.job.JobScheduler;
++import android.app.job.JobService;
++import android.content.ComponentName;
++import android.content.Context;
++import android.util.Log;
++
++import java.io.IOException;
++import java.util.concurrent.ExecutorService;
++import java.util.concurrent.Executors;
++
++/** Updates the lists daily on an unmetered network, while the filter is on. */
++public class UpdateJobService extends JobService {
++
++    private static final int JOB_ID = 1;
++    private static final long INTERVAL_MS = 24L * 60 * 60 * 1000;
++
++    private final ExecutorService worker = Executors.newSingleThreadExecutor();
++
++    static void schedule(Context ctx) {
++        JobScheduler js = ctx.getSystemService(JobScheduler.class);
++        if (js.getPendingJob(JOB_ID) != null) {
++            return;
++        }
++        js.schedule(new JobInfo.Builder(JOB_ID, new ComponentName(ctx, UpdateJobService.class))
++                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_UNMETERED)
++                .setRequiresBatteryNotLow(true)
++                .setPeriodic(INTERVAL_MS)
++                .setPersisted(true)
++                .build());
++    }
++
++    @Override
++    public boolean onStartJob(JobParameters params) {
++        worker.execute(() -> {
++            try {
++                if (Filter.config().enabled) {
++                    Updater.update(getApplicationContext());
++                }
++            } catch (IOException | IllegalArgumentException | IllegalStateException e) {
++                Log.e("DnsFilter", "update failed", e);
++            }
++            jobFinished(params, false);
++        });
++        return true;
++    }
++
++    @Override
++    public boolean onStopJob(JobParameters params) {
++        worker.shutdownNow();
++        return true;
++    }
++}
+diff --git a/apps/DnsFilter/src/app/cancunf/dnsfilter/Updater.java b/apps/DnsFilter/src/app/cancunf/dnsfilter/Updater.java
+new file mode 100644
+index 0000000..e87f93d
+--- /dev/null
++++ b/apps/DnsFilter/src/app/cancunf/dnsfilter/Updater.java
+@@ -0,0 +1,165 @@
++package app.cancunf.dnsfilter;
++
++import android.content.Context;
++import android.ext.dnsfilter.DnsFilterTable;
++import android.util.Log;
++
++import java.io.BufferedInputStream;
++import java.io.BufferedReader;
++import java.io.File;
++import java.io.FileInputStream;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.InputStreamReader;
++import java.io.OutputStream;
++import java.nio.charset.StandardCharsets;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.HashSet;
++import java.util.List;
++import java.util.Set;
++
++/**
++ * Downloads the lists that changed and compiles all enabled ones into the blocklist.
++ *
++ * Each list's last good copy is kept, compiled, so a server that is down or sends rubbish costs
++ * an update and not the list.
++ */
++final class Updater {
++
++    private static final String TAG = "DnsFilter";
++    private static final long MAX_LIST_BYTES = 128L * 1024 * 1024;
++
++    // The job and the button can come at the same time.
++    private static final Object LOCK = new Object();
++
++    /** Downloads what changed, then compiles. */
++    static void update(Context ctx) throws IOException {
++        synchronized (LOCK) {
++            for (Subscriptions.Item item : Subscriptions.load(ctx)) {
++                if (Thread.currentThread().isInterrupted()) {
++                    return;
++                }
++                if (item.enabled) {
++                    download(ctx, item);
++                }
++            }
++            compileLocked(ctx);
++        }
++    }
++
++    /** Compiles the stored copies, after a list was switched or removed. */
++    static void compile(Context ctx) throws IOException {
++        synchronized (LOCK) {
++            compileLocked(ctx);
++        }
++    }
++
++    private static void download(Context ctx, Subscriptions.Item item) {
++        File copy = copy(ctx, item.url);
++        String error = null;
++        String etag = null;
++        int size = -1;
++        try {
++            Http.Result<DnsFilterTable> r = Http.get(item.url, copy.exists() ? item.etag : null,
++                    MAX_LIST_BYTES, in -> ListParser.parse(new BufferedReader(
++                            new InputStreamReader(in, StandardCharsets.UTF_8))));
++            etag = r.etag();
++            if (r.body() == null) {
++                size = item.size;
++            } else if (r.body().block.length + r.body().allow.length == 0) {
++                // An error page, or a format that isn't supported.
++                error = "no domain names in it";
++            } else {
++                size = r.body().block.length;
++                r.body().created = System.currentTimeMillis();
++                write(copy, r.body());
++            }
++        } catch (IOException e) {
++            Log.w(TAG, "list failed: " + item.url, e);
++            error = e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
++        }
++
++        long now = System.currentTimeMillis();
++        String newError = error;
++        String newEtag = etag;
++        int newSize = size;
++        Subscriptions.editOne(ctx, item.url, saved -> {
++            saved.error = newError;
++            saved.failed = newError != null ? now : 0;
++            if (newError == null) {
++                saved.etag = newEtag;
++                saved.size = newSize;
++                saved.checked = now;
++            }
++        });
++    }
++
++    private static void compileLocked(Context ctx) throws IOException {
++        List<DnsFilterTable> tables = new ArrayList<>();
++        Set<File> known = new HashSet<>();
++        for (Subscriptions.Item item : Subscriptions.load(ctx)) {
++            File copy = copy(ctx, item.url);
++            known.add(copy);
++            if (item.enabled && copy.exists()) {
++                try (InputStream in = new BufferedInputStream(new FileInputStream(copy))) {
++                    tables.add(DnsFilterTable.read(in));
++                }
++            }
++        }
++
++        DnsFilterTable all = new DnsFilterTable();
++        all.created = System.currentTimeMillis();
++        all.block = concat(tables.stream().map(t -> t.block).toArray(long[][]::new));
++        all.allow = concat(tables.stream().map(t -> t.allow).toArray(long[][]::new));
++        File out = new File(ctx.getCacheDir(), "blocklist");
++        try {
++            write(out, all);
++            Filter.setBlocklist(out);
++        } finally {
++            out.delete();
++        }
++
++        // Copies of lists that were removed.
++        File[] files = dir(ctx).listFiles();
++        for (File f : files != null ? files : new File[0]) {
++            if (!known.contains(f)) {
++                f.delete();
++            }
++        }
++    }
++
++    private static long[] concat(long[][] arrays) {
++        long[] out = new long[Arrays.stream(arrays).mapToInt(a -> a.length).sum()];
++        int at = 0;
++        for (long[] a : arrays) {
++            System.arraycopy(a, 0, out, at, a.length);
++            at += a.length;
++        }
++        return out;
++    }
++
++    private static void write(File file, DnsFilterTable table) throws IOException {
++        File tmp = new File(file.getPath() + ".tmp");
++        try (OutputStream out = new FileOutputStream(tmp)) {
++            table.write(out);
++        }
++        if (!tmp.renameTo(file)) {
++            throw new IOException("can't write " + file.getName());
++        }
++    }
++
++    private static File copy(Context ctx, String url) {
++        long hash = new DnsFilterTable.Hasher().hash(url);
++        return new File(dir(ctx), Long.toHexString(hash));
++    }
++
++    private static File dir(Context ctx) {
++        File dir = new File(ctx.getFilesDir(), "lists");
++        dir.mkdirs();
++        return dir;
++    }
++
++    private Updater() {}
++}
+diff --git a/device.mk b/device.mk
+index f291c5b..a1b355d 100644
+--- a/device.mk
++++ b/device.mk
+@@ -105,6 +105,11 @@ PRODUCT_PACKAGES += \
+ PRODUCT_PACKAGES += \
+     AppSetup
+ 
++# System-wide DNS filter: the app (apps/DnsFilter) compiles the lists,
++# DnsFilterService and the DNS resolver use them
++PRODUCT_PACKAGES += \
++    DnsFilter
++
+ # Dex-pre-opt exclusions
+ $(call add-product-dex-preopt-module-config,MotoSignatureApp,disable)
+ 
+-- 
+2.43.0
+

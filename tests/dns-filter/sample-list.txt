@@ -1,0 +1,40 @@
+! Title: every line form the parsers know, valid and not
+[Adblock Plus 2.0]
+# a comment
+||rule.example^
+||Upper.Example^
+||important.example^$important
+||modifier.example^$client=1.2.3.4
+||empty-modifier.example^$
+||nocaret.example
+||pipe.example^|
+||path.example/ads.js
+||wild*.example^
+||*.star.example^
+@@||good.rule.example^
+@@||modifier.good.example^$dnstype=A
+@@plain.example
+|https://url.example/
+/regex[0-9]+/
+https://scheme.example/
+0.0.0.0 hosts.example
+127.0.0.1 hosts2.example www.hosts2.example # two names
+::1 localhost ip6-localhost
+0.0.0.0 0.0.0.0
+127.0.0.1 localhost.localdomain
+192.0.2.1 notblocked.example
+plain.example
+  indented.example
+trailing-dot.example.
+plain-comment.example # why
+*.wildcard.example
+mid*dle.example
+under_score.example
+-bad.example
+bad-.example
+two words.example
+single
+1.2.3.4
+||1.2.3.4^
+dollar$.example
+rule.example

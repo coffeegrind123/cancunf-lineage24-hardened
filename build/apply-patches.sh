@@ -39,6 +39,7 @@ declare -A PATHS=(
     [packages_modules_Bluetooth]=packages/modules/Bluetooth
     [packages_modules_ConfigInfrastructure]=packages/modules/ConfigInfrastructure
     [packages_modules_Connectivity]=packages/modules/Connectivity
+    [packages_modules_DnsResolver]=packages/modules/DnsResolver
     [packages_modules_Nfc]=packages/modules/Nfc
     [packages_modules_Permission]=packages/modules/Permission
     [packages_modules_StatsD]=packages/modules/StatsD

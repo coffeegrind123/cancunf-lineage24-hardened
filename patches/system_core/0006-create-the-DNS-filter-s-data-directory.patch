@@ -1,0 +1,30 @@
+From 023d017deb939c75491b2f96fc62dcd36cbd73bf Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Mon, 21 Dec 2026 20:17:19 +0000
+Subject: [PATCH] create the DNS filter's data directory
+
+system_server writes the compiled lists there, and the DNS resolver in
+netd, which runs with the root group, reads them.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: I62be4d781c37ab5d505cd2a8f83cf6c852922748
+---
+ rootdir/init.rc | 2 ++
+ 1 file changed, 2 insertions(+)
+
+diff --git a/rootdir/init.rc b/rootdir/init.rc
+index 841c301..e2f9950 100644
+--- a/rootdir/init.rc
++++ b/rootdir/init.rc
+@@ -833,6 +833,8 @@ on post-fs-data
+     mkdir /data/misc/apns 0770 system radio
+     mkdir /data/misc/emergencynumberdb 0770 system radio
+     mkdir /data/misc/network_watchlist 0774 system system
++    # written by system_server, read by the DNS resolver in netd
++    mkdir /data/misc/dns_filter 0750 system root
+     mkdir /data/misc/telephonyconfig 0770 system radio
+     mkdir /data/misc/textclassifier 0771 system system
+     mkdir /data/misc/vpn 0770 system vpn
+-- 
+2.43.0
+

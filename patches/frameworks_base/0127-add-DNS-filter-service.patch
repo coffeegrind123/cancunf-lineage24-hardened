@@ -1,0 +1,888 @@
+From ea4e3363b721448b555c917f806cd57a6332f637 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Mon, 21 Dec 2026 20:17:21 +0000
+Subject: [PATCH] add DNS filter service
+
+DnsFilterService keeps the user's DNS filter settings and hands them, and
+the blocklist the DNS filter app compiled, to the DNS resolver. It checks
+the compiled list before the resolver sees it, and it is the only writer
+of the resolver's files. Only holders of the new MANAGE_DNS_FILTER
+permission may call it.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: Id3f85adae162be91aa431936024e5798b810d78d
+---
+ .../ext/dnsfilter/DnsFilterConfig.aidl        |  32 ++
+ .../android/ext/dnsfilter/DnsFilterEvent.aidl |  33 ++
+ .../ext/dnsfilter/DnsFilterStatus.aidl        |  42 ++
+ .../android/ext/dnsfilter/DnsFilterTable.java | 234 ++++++++++
+ .../ext/dnsfilter/IDnsFilterManager.aidl      |  38 ++
+ core/res/AndroidManifest.xml                  |   7 +
+ .../android/server/ext/DnsFilterService.java  | 407 ++++++++++++++++++
+ .../java/com/android/server/SystemServer.java |   4 +
+ 8 files changed, 797 insertions(+)
+ create mode 100644 core/java/android/ext/dnsfilter/DnsFilterConfig.aidl
+ create mode 100644 core/java/android/ext/dnsfilter/DnsFilterEvent.aidl
+ create mode 100644 core/java/android/ext/dnsfilter/DnsFilterStatus.aidl
+ create mode 100644 core/java/android/ext/dnsfilter/DnsFilterTable.java
+ create mode 100644 core/java/android/ext/dnsfilter/IDnsFilterManager.aidl
+ create mode 100644 services/core/java/com/android/server/ext/DnsFilterService.java
+
+diff --git a/core/java/android/ext/dnsfilter/DnsFilterConfig.aidl b/core/java/android/ext/dnsfilter/DnsFilterConfig.aidl
+new file mode 100644
+index 0000000000..85ed7b2ef6
+--- /dev/null
++++ b/core/java/android/ext/dnsfilter/DnsFilterConfig.aidl
+@@ -0,0 +1,32 @@
++/*
++ * Copyright (C) 2026 The cancunf-lineage24-hardened Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.ext.dnsfilter;
++
++/**
++ * The user's own part of the DNS filter. Names cover their subdomains.
++ *
++ * {@hide}
++ */
++parcelable DnsFilterConfig {
++    boolean enabled;
++    /** Never blocked, whatever the lists say. */
++    List<String> allowedDomains;
++    /** Blocked even if no list has them. */
++    List<String> blockedDomains;
++    /** Apps whose lookups aren't filtered, in all profiles. */
++    List<String> exemptPackages;
++}
+diff --git a/core/java/android/ext/dnsfilter/DnsFilterEvent.aidl b/core/java/android/ext/dnsfilter/DnsFilterEvent.aidl
+new file mode 100644
+index 0000000000..f8b6349744
+--- /dev/null
++++ b/core/java/android/ext/dnsfilter/DnsFilterEvent.aidl
+@@ -0,0 +1,33 @@
++/*
++ * Copyright (C) 2026 The cancunf-lineage24-hardened Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.ext.dnsfilter;
++
++/**
++ * A name the filter blocked for one app.
++ *
++ * {@hide}
++ */
++parcelable DnsFilterEvent {
++    /** The last time, in ms since the epoch. */
++    long time;
++    int uid;
++    /** Queries, not lookups: one lookup usually asks for IPv4 and IPv6. */
++    int count;
++    String name;
++    /** The blocked CNAME target when the name itself isn't blocked, or null. */
++    @nullable String cname;
++}
+diff --git a/core/java/android/ext/dnsfilter/DnsFilterStatus.aidl b/core/java/android/ext/dnsfilter/DnsFilterStatus.aidl
+new file mode 100644
+index 0000000000..f624879e66
+--- /dev/null
++++ b/core/java/android/ext/dnsfilter/DnsFilterStatus.aidl
+@@ -0,0 +1,42 @@
++/*
++ * Copyright (C) 2026 The cancunf-lineage24-hardened Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.ext.dnsfilter;
++
++import android.ext.dnsfilter.DnsFilterEvent;
++
++/**
++ * What the resolver currently does, as it reports it.
++ *
++ * {@hide}
++ */
++parcelable DnsFilterStatus {
++    /** False when the resolver couldn't be asked; the other fields are then empty. */
++    boolean available;
++    /** The resolver has rules loaded and they turn the filter on. */
++    boolean active;
++    /** Entries in the loaded blocklist, or -1 when none is loaded. */
++    int listSize;
++    /** When the loaded blocklist was compiled, in ms since the epoch. */
++    long listCreated;
++    /** Queries checked and blocked since boot. */
++    long queries;
++    long blocked;
++    /** Why the resolver refused a file, or null. */
++    @nullable String error;
++    /** Newest first. */
++    List<DnsFilterEvent> events;
++}
+diff --git a/core/java/android/ext/dnsfilter/DnsFilterTable.java b/core/java/android/ext/dnsfilter/DnsFilterTable.java
+new file mode 100644
+index 0000000000..6f51f51537
+--- /dev/null
++++ b/core/java/android/ext/dnsfilter/DnsFilterTable.java
+@@ -0,0 +1,234 @@
++/*
++ * Copyright (C) 2026 The cancunf-lineage24-hardened Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.ext.dnsfilter;
++
++import java.io.ByteArrayOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.io.OutputStream;
++import java.nio.ByteBuffer;
++import java.nio.ByteOrder;
++import java.nio.charset.StandardCharsets;
++import java.security.MessageDigest;
++import java.security.NoSuchAlgorithmException;
++import java.util.Arrays;
++import java.util.Locale;
++
++/**
++ * The compiled form of a set of domain names, as the DNS resolver loads it. The format is
++ * described in packages/modules/DnsResolver/DnsFilterCore.h, which has the reader.
++ *
++ * <p>Plain Java on purpose: the repository's CI runs it together with the C++ reader.
++ *
++ * @hide
++ */
++public final class DnsFilterTable {
++    public static final int FLAG_ENABLED = 1;
++    /**
++     * About 3 million names. Same limit as the reader's; system_server holds a few copies of a
++     * table while it checks one.
++     */
++    public static final long MAX_FILE_SIZE = 24L * 1024 * 1024;
++
++    private static final byte[] MAGIC = "DNSFLT01".getBytes(StandardCharsets.US_ASCII);
++    private static final int HEADER_SIZE = 32;
++    private static final int DIGEST_SIZE = 32;
++    private static final int MAX_NAME = 253;
++    private static final int MAX_LABEL = 63;
++
++    public int flags;
++    /** ms since the epoch */
++    public long created;
++    /** Hashes from {@link Hasher}, in any order, duplicates allowed. */
++    public long[] block = new long[0];
++    public long[] allow = new long[0];
++    public int[] appIds = new int[0];
++
++    /** Hashes names. Not thread-safe. */
++    public static final class Hasher {
++        private final MessageDigest mDigest = sha256();
++
++        /** @param name a name returned by {@link #normalize} */
++        public long hash(String name) {
++            final byte[] d = mDigest.digest(name.getBytes(StandardCharsets.US_ASCII));
++            return ByteBuffer.wrap(d).order(ByteOrder.LITTLE_ENDIAN).getLong();
++        }
++    }
++
++    /**
++     * The name in the form that is hashed: lower case, no trailing dot. Null if it isn't a
++     * domain name of at least two labels (so an address, "localhost" and "com" are refused).
++     */
++    public static String normalize(String name) {
++        String s = name.trim().toLowerCase(Locale.ROOT);
++        if (s.endsWith(".")) {
++            s = s.substring(0, s.length() - 1);
++        }
++        if (s.isEmpty() || s.length() > MAX_NAME) {
++            return null;
++        }
++
++        int labelStart = 0;
++        int labels = 0;
++        boolean allDigits = true;
++        for (int i = 0; i <= s.length(); i++) {
++            if (i < s.length() && s.charAt(i) != '.') {
++                final char c = s.charAt(i);
++                final boolean digit = c >= '0' && c <= '9';
++                final boolean letter = (c >= 'a' && c <= 'z') || c == '_';
++                final boolean edge = i == labelStart || i + 1 == s.length()
++                        || s.charAt(i + 1) == '.';
++                if (!digit && !letter && !(c == '-' && !edge)) {
++                    return null;
++                }
++                allDigits &= digit;
++                continue;
++            }
++
++            final int length = i - labelStart;
++            if (length == 0 || length > MAX_LABEL) {
++                return null;
++            }
++            labels++;
++            if (i == s.length() && allDigits) {
++                return null; // no top-level domain is a number: an IPv4 address
++            }
++            labelStart = i + 1;
++            allDigits = true;
++        }
++        return labels >= 2 ? s : null;
++    }
++
++    /** Writes the table. The arrays are sorted in place. */
++    public void write(OutputStream out) throws IOException {
++        final int blockCount = sortUnsigned(block);
++        final int allowCount = sortUnsigned(allow);
++        Arrays.sort(appIds);
++        final int appIdCount = unique(appIds);
++        final long size = HEADER_SIZE + 8L * blockCount + 8L * allowCount + 4L * appIdCount
++                + DIGEST_SIZE;
++        if (size > MAX_FILE_SIZE) {
++            throw new IOException("table too large: " + size + " bytes");
++        }
++
++        final ByteBuffer body = ByteBuffer.allocate((int) size - DIGEST_SIZE)
++                .order(ByteOrder.LITTLE_ENDIAN);
++        body.put(MAGIC).putInt(flags).putInt(blockCount).putInt(allowCount).putInt(appIdCount)
++                .putLong(created);
++        body.asLongBuffer().put(block, 0, blockCount).put(allow, 0, allowCount);
++        body.position(HEADER_SIZE + 8 * (blockCount + allowCount));
++        body.asIntBuffer().put(appIds, 0, appIdCount);
++
++        out.write(body.array());
++        out.write(sha256().digest(body.array()));
++    }
++
++    /**
++     * Reads a table, checking all that the resolver checks except the order of the entries.
++     *
++     * @throws IOException if it isn't a complete table
++     */
++    public static DnsFilterTable read(InputStream in) throws IOException {
++        final byte[] data = readAll(in);
++        if (data.length < HEADER_SIZE + DIGEST_SIZE) {
++            throw new IOException("table too short: " + data.length + " bytes");
++        }
++        final ByteBuffer body = ByteBuffer.wrap(data, 0, data.length - DIGEST_SIZE)
++                .order(ByteOrder.LITTLE_ENDIAN);
++        final byte[] magic = new byte[MAGIC.length];
++        body.get(magic);
++        if (!Arrays.equals(magic, MAGIC)) {
++            throw new IOException("not a DNS filter table");
++        }
++
++        final DnsFilterTable t = new DnsFilterTable();
++        t.flags = body.getInt();
++        final long blockCount = Integer.toUnsignedLong(body.getInt());
++        final long allowCount = Integer.toUnsignedLong(body.getInt());
++        final long appIdCount = Integer.toUnsignedLong(body.getInt());
++        t.created = body.getLong();
++        // Sums of 32-bit counts: no overflow in a long.
++        if (HEADER_SIZE + 8 * (blockCount + allowCount) + 4 * appIdCount + DIGEST_SIZE
++                != data.length) {
++            throw new IOException("table size doesn't match its header");
++        }
++
++        final MessageDigest md = sha256();
++        md.update(data, 0, data.length - DIGEST_SIZE);
++        if (!Arrays.equals(md.digest(),
++                Arrays.copyOfRange(data, data.length - DIGEST_SIZE, data.length))) {
++            throw new IOException("table checksum mismatch");
++        }
++
++        t.block = new long[(int) blockCount];
++        t.allow = new long[(int) allowCount];
++        t.appIds = new int[(int) appIdCount];
++        body.asLongBuffer().get(t.block).get(t.allow);
++        body.position(HEADER_SIZE + 8 * (t.block.length + t.allow.length));
++        body.asIntBuffer().get(t.appIds);
++        return t;
++    }
++
++    private static byte[] readAll(InputStream in) throws IOException {
++        final ByteArrayOutputStream out = new ByteArrayOutputStream();
++        final byte[] buf = new byte[65536];
++        int n;
++        while ((n = in.read(buf)) > 0) {
++            if (out.size() + n > MAX_FILE_SIZE) {
++                throw new IOException("table larger than " + MAX_FILE_SIZE + " bytes");
++            }
++            out.write(buf, 0, n);
++        }
++        return out.toByteArray();
++    }
++
++    /** Sorts as unsigned, as the reader compares, and moves the distinct values to the front. */
++    private static int sortUnsigned(long[] a) {
++        for (int i = 0; i < a.length; i++) {
++            a[i] ^= Long.MIN_VALUE;
++        }
++        Arrays.sort(a);
++        int n = 0;
++        for (int i = 0; i < a.length; i++) {
++            if (n == 0 || a[i] != a[n - 1]) {
++                a[n++] = a[i];
++            }
++        }
++        for (int i = 0; i < n; i++) {
++            a[i] ^= Long.MIN_VALUE;
++        }
++        return n;
++    }
++
++    private static int unique(int[] sorted) {
++        int n = 0;
++        for (int i = 0; i < sorted.length; i++) {
++            if (n == 0 || sorted[i] != sorted[n - 1]) {
++                sorted[n++] = sorted[i];
++            }
++        }
++        return n;
++    }
++
++    private static MessageDigest sha256() {
++        try {
++            return MessageDigest.getInstance("SHA-256");
++        } catch (NoSuchAlgorithmException e) {
++            throw new AssertionError(e);
++        }
++    }
++}
+diff --git a/core/java/android/ext/dnsfilter/IDnsFilterManager.aidl b/core/java/android/ext/dnsfilter/IDnsFilterManager.aidl
+new file mode 100644
+index 0000000000..ed40546c41
+--- /dev/null
++++ b/core/java/android/ext/dnsfilter/IDnsFilterManager.aidl
+@@ -0,0 +1,38 @@
++/*
++ * Copyright (C) 2026 The cancunf-lineage24-hardened Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package android.ext.dnsfilter;
++
++import android.ext.dnsfilter.DnsFilterConfig;
++import android.ext.dnsfilter.DnsFilterStatus;
++import android.os.ParcelFileDescriptor;
++
++/** {@hide} */
++interface IDnsFilterManager {
++    @EnforcePermission("MANAGE_DNS_FILTER")
++    DnsFilterConfig getConfig();
++
++    /** Refuses the whole config if a name isn't a plain domain name. */
++    @EnforcePermission("MANAGE_DNS_FILTER")
++    void setConfig(in DnsFilterConfig config);
++
++    /** Replaces the blocklist with a compiled one (DnsFilterTable), read to its end. */
++    @EnforcePermission("MANAGE_DNS_FILTER")
++    void setBlocklist(in ParcelFileDescriptor table);
++
++    @EnforcePermission("MANAGE_DNS_FILTER")
++    DnsFilterStatus getStatus();
++}
+diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
+index a4d72dd9f2..f25fce1833 100644
+--- a/core/res/AndroidManifest.xml
++++ b/core/res/AndroidManifest.xml
+@@ -7489,6 +7489,13 @@
+     <permission android:name="android.permission.CONTROL_ALWAYS_ON_VPN"
+         android:protectionLevel="signature" />
+ 
++    <!-- Allows the DNS filter app to set the names the DNS resolver blocks, and to read which
++         ones it blocked for which app.
++         <p>Not for use by third-party applications.
++         @hide -->
++    <permission android:name="android.permission.MANAGE_DNS_FILTER"
++        android:protectionLevel="signature|privileged" />
++
+     <!-- @SystemApi Allows an application to capture the audio from tuner input devices types,
+      such as FM_TUNER.
+ 
+diff --git a/services/core/java/com/android/server/ext/DnsFilterService.java b/services/core/java/com/android/server/ext/DnsFilterService.java
+new file mode 100644
+index 0000000000..199752c1fe
+--- /dev/null
++++ b/services/core/java/com/android/server/ext/DnsFilterService.java
+@@ -0,0 +1,407 @@
++/*
++ * Copyright (C) 2026 The cancunf-lineage24-hardened Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package com.android.server.ext;
++
++import android.annotation.EnforcePermission;
++import android.annotation.NonNull;
++import android.annotation.Nullable;
++import android.content.Context;
++import android.content.pm.PackageManagerInternal;
++import android.ext.dnsfilter.DnsFilterConfig;
++import android.ext.dnsfilter.DnsFilterEvent;
++import android.ext.dnsfilter.DnsFilterStatus;
++import android.ext.dnsfilter.DnsFilterTable;
++import android.ext.dnsfilter.IDnsFilterManager;
++import android.os.Environment;
++import android.os.FileUtils;
++import android.os.Handler;
++import android.os.IBinder;
++import android.os.ParcelFileDescriptor;
++import android.os.PermissionEnforcer;
++import android.os.Process;
++import android.os.RemoteException;
++import android.os.ServiceManager;
++import android.util.AtomicFile;
++import android.util.Slog;
++
++import com.android.internal.annotations.GuardedBy;
++import com.android.internal.os.BackgroundThread;
++import com.android.internal.os.TransferPipe;
++import com.android.server.LocalServices;
++import com.android.server.SystemService;
++import com.android.server.pm.pkg.PackageStateInternal;
++
++import org.json.JSONArray;
++import org.json.JSONException;
++import org.json.JSONObject;
++
++import java.io.File;
++import java.io.FileOutputStream;
++import java.io.IOException;
++import java.io.InputStream;
++import java.nio.charset.StandardCharsets;
++import java.util.ArrayList;
++import java.util.Arrays;
++import java.util.List;
++
++/**
++ * Hands the user's DNS filter to the DNS resolver.
++ *
++ * <p>The DNS filter app downloads the blocklists and compiles them; this service checks the result
++ * and puts it where the resolver (in netd) reads it. It also keeps the user's own settings and
++ * turns them into a second, small table, with app IDs in place of package names. The resolver
++ * notices replaced files by itself, see packages/modules/DnsResolver/DnsFilter.h.
++ */
++public final class DnsFilterService extends SystemService {
++    private static final String TAG = "DnsFilterService";
++
++    public static final String SERVICE_NAME = "dns_filter";
++
++    /** Never filtered: it has to reach the list servers to repair a list that blocks them. */
++    private static final String FILTER_APP = "app.cancunf.dnsfilter";
++
++    // Created by init, readable by netd.
++    private static final File DIR = new File("/data/misc/dns_filter");
++    private static final File RULES = new File(DIR, "rules");
++    private static final File LIST = new File(DIR, "list");
++
++    private static final int MAX_DOMAINS = 10_000;
++    private static final int MAX_PACKAGES = 1_000;
++
++    private static final String RESOLVER_SERVICE = "dnsresolver";
++    private static final String RESOLVER_DUMP_ARG = "dnsfilter";
++
++    private final AtomicFile mConfigFile = new AtomicFile(
++            new File(Environment.getDataSystemDirectory(), "dns_filter.json"));
++    private final Handler mHandler = BackgroundThread.getHandler();
++
++    private final Object mLock = new Object();
++    /** Null until the user changes something: then there are no rules, and the filter is off. */
++    @GuardedBy("mLock")
++    @Nullable
++    private DnsFilterConfig mConfig;
++    /** The app IDs in the rules file. */
++    @GuardedBy("mLock")
++    private int[] mAppIds = new int[0];
++
++    /** One writer at a time for the list file. */
++    private final Object mListLock = new Object();
++
++    public DnsFilterService(Context context) {
++        super(context);
++    }
++
++    @Override
++    public void onStart() {
++        publishBinderService(SERVICE_NAME, new Stub(getContext()));
++    }
++
++    @Override
++    public void onBootPhase(int phase) {
++        if (phase != PHASE_SYSTEM_SERVICES_READY) {
++            return;
++        }
++        synchronized (mLock) {
++            mConfig = readConfig();
++            if (mConfig != null) {
++                writeRulesLocked();
++            }
++        }
++        LocalServices.getService(PackageManagerInternal.class).getPackageList(
++                new PackageManagerInternal.PackageListObserver() {
++                    @Override
++                    public void onPackageAdded(@NonNull String packageName, int uid) {
++                        mHandler.post(DnsFilterService.this::onPackagesChanged);
++                    }
++
++                    @Override
++                    public void onPackageRemoved(@NonNull String packageName, int uid) {
++                        mHandler.post(DnsFilterService.this::onPackagesChanged);
++                    }
++                });
++    }
++
++    /** A package that comes or goes takes its app ID with it. */
++    private void onPackagesChanged() {
++        synchronized (mLock) {
++            if (mConfig != null && !Arrays.equals(mAppIds, appIds(mConfig.exemptPackages))) {
++                writeRulesLocked();
++            }
++        }
++    }
++
++    private final class Stub extends IDnsFilterManager.Stub {
++        Stub(Context context) {
++            super(PermissionEnforcer.fromContext(context));
++        }
++
++        @Override
++        @EnforcePermission(android.Manifest.permission.MANAGE_DNS_FILTER)
++        public DnsFilterConfig getConfig() {
++            getConfig_enforcePermission();
++            synchronized (mLock) {
++                return mConfig != null ? copy(mConfig) : emptyConfig();
++            }
++        }
++
++        @Override
++        @EnforcePermission(android.Manifest.permission.MANAGE_DNS_FILTER)
++        public void setConfig(DnsFilterConfig config) {
++            setConfig_enforcePermission();
++            final DnsFilterConfig checked = check(config);
++            synchronized (mLock) {
++                writeConfig(checked);
++                mConfig = checked;
++                writeRulesLocked();
++            }
++        }
++
++        @Override
++        @EnforcePermission(android.Manifest.permission.MANAGE_DNS_FILTER)
++        public void setBlocklist(ParcelFileDescriptor table) {
++            setBlocklist_enforcePermission();
++            final DnsFilterTable t;
++            try (InputStream in = new ParcelFileDescriptor.AutoCloseInputStream(table)) {
++                t = DnsFilterTable.read(in);
++            } catch (IOException e) {
++                throw new IllegalArgumentException("blocklist refused: " + e.getMessage());
++            }
++            // The app decides what is on the list, and nothing else.
++            t.flags = 0;
++            t.appIds = new int[0];
++            synchronized (mListLock) {
++                writeTable(LIST, t);
++            }
++            Slog.i(TAG, "new blocklist, " + t.block.length + " entries");
++        }
++
++        @Override
++        @EnforcePermission(android.Manifest.permission.MANAGE_DNS_FILTER)
++        public DnsFilterStatus getStatus() {
++            getStatus_enforcePermission();
++            final IBinder resolver = ServiceManager.checkService(RESOLVER_SERVICE);
++            if (resolver == null) {
++                return parseStatus(null);
++            }
++            try {
++                return parseStatus(new String(TransferPipe.dumpAsync(resolver, RESOLVER_DUMP_ARG),
++                        StandardCharsets.UTF_8));
++            } catch (IOException | RemoteException | NumberFormatException e) {
++                Slog.w(TAG, "can't read the resolver's status", e);
++                return parseStatus(null);
++            }
++        }
++    }
++
++    /**
++     * Parses DnsFilter::dump() of the resolver:
++     * <pre>
++     * DnsFilter: on
++     *   rules: block=1 allow=0 apps=1 created=1797000000000
++     *   list: block=907532 allow=12 apps=0 created=1797000000000
++     *   list error: checksum mismatch
++     *   queries=100 blocked=7
++     *   entry 1797000000000 10123 2 ads.example.com -
++     * </pre>
++     */
++    private static DnsFilterStatus parseStatus(@Nullable String dump) {
++        final DnsFilterStatus s = new DnsFilterStatus();
++        s.listSize = -1;
++        s.events = new ArrayList<>();
++        if (dump == null) {
++            return s;
++        }
++        for (String raw : dump.split("\n")) {
++            final String line = raw.trim();
++            final String[] f = line.split(" ");
++            if (line.startsWith("DnsFilter: ")) {
++                s.available = true;
++                s.active = line.endsWith(" on");
++            } else if (line.startsWith("rules error: ") || line.startsWith("list error: ")) {
++                s.error = line;
++            } else if (line.startsWith("list: block=")) {
++                s.listSize = Integer.parseInt(value(f[1]));
++                s.listCreated = Long.parseLong(value(f[4]));
++            } else if (line.startsWith("queries=")) {
++                s.queries = Long.parseLong(value(f[0]));
++                s.blocked = Long.parseLong(value(f[1]));
++            } else if (f[0].equals("entry") && f.length == 6) {
++                final DnsFilterEvent e = new DnsFilterEvent();
++                e.time = Long.parseLong(f[1]);
++                e.uid = Integer.parseInt(f[2]);
++                e.count = Integer.parseInt(f[3]);
++                e.name = f[4];
++                e.cname = f[5].equals("-") ? null : f[5];
++                s.events.add(e);
++            }
++        }
++        return s;
++    }
++
++    private static String value(String field) {
++        return field.substring(field.indexOf('=') + 1);
++    }
++
++    @GuardedBy("mLock")
++    private void writeRulesLocked() {
++        final DnsFilterTable t = new DnsFilterTable();
++        t.flags = mConfig.enabled ? DnsFilterTable.FLAG_ENABLED : 0;
++        t.created = System.currentTimeMillis();
++        t.block = hashes(mConfig.blockedDomains);
++        t.allow = hashes(mConfig.allowedDomains);
++        mAppIds = appIds(mConfig.exemptPackages);
++        t.appIds = mAppIds.clone();
++        writeTable(RULES, t);
++        Slog.i(TAG, "rules: enabled=" + mConfig.enabled + " block=" + t.block.length
++                + " allow=" + t.allow.length + " apps=" + t.appIds.length);
++    }
++
++    private static long[] hashes(List<String> names) {
++        final DnsFilterTable.Hasher hasher = new DnsFilterTable.Hasher();
++        return names.stream().mapToLong(hasher::hash).toArray();
++    }
++
++    /** Sorted app IDs of the installed exempt packages, and of the filter app. */
++    private static int[] appIds(List<String> packages) {
++        final PackageManagerInternal pm = LocalServices.getService(PackageManagerInternal.class);
++        final List<String> all = new ArrayList<>(packages);
++        all.add(FILTER_APP);
++        return all.stream()
++                .map(pm::getPackageStateInternal)
++                .filter(state -> state != null)
++                .mapToInt(PackageStateInternal::getAppId)
++                .filter(appId -> appId >= Process.FIRST_APPLICATION_UID)
++                .sorted()
++                .distinct()
++                .toArray();
++    }
++
++    /** Replaces the file in one step, so the resolver never sees a partial one. */
++    private static void writeTable(File file, DnsFilterTable table) {
++        final File tmp = new File(file.getPath() + ".tmp");
++        try (FileOutputStream out = new FileOutputStream(tmp)) {
++            table.write(out);
++            if (!FileUtils.sync(out)) {
++                throw new IOException("fsync failed");
++            }
++        } catch (IOException e) {
++            tmp.delete();
++            throw new IllegalStateException("can't write " + file, e);
++        }
++        // netd isn't in our group; the directory keeps everyone else out.
++        FileUtils.setPermissions(tmp, 0644, -1, -1);
++        if (!tmp.renameTo(file)) {
++            tmp.delete();
++            throw new IllegalStateException("can't replace " + file);
++        }
++    }
++
++    private static DnsFilterConfig emptyConfig() {
++        final DnsFilterConfig c = new DnsFilterConfig();
++        c.allowedDomains = new ArrayList<>();
++        c.blockedDomains = new ArrayList<>();
++        c.exemptPackages = new ArrayList<>();
++        return c;
++    }
++
++    private static DnsFilterConfig copy(DnsFilterConfig from) {
++        final DnsFilterConfig c = new DnsFilterConfig();
++        c.enabled = from.enabled;
++        c.allowedDomains = new ArrayList<>(from.allowedDomains);
++        c.blockedDomains = new ArrayList<>(from.blockedDomains);
++        c.exemptPackages = new ArrayList<>(from.exemptPackages);
++        return c;
++    }
++
++    private static DnsFilterConfig check(DnsFilterConfig config) {
++        final DnsFilterConfig c = new DnsFilterConfig();
++        c.enabled = config.enabled;
++        c.allowedDomains = checkDomains(config.allowedDomains);
++        c.blockedDomains = checkDomains(config.blockedDomains);
++        c.exemptPackages = config.exemptPackages == null
++                ? new ArrayList<>() : new ArrayList<>(config.exemptPackages);
++        if (c.exemptPackages.size() > MAX_PACKAGES || c.exemptPackages.contains(null)) {
++            throw new IllegalArgumentException("bad exemptPackages");
++        }
++        return c;
++    }
++
++    private static List<String> checkDomains(@Nullable List<String> names) {
++        final List<String> out = new ArrayList<>();
++        if (names == null) {
++            return out;
++        }
++        if (names.size() > MAX_DOMAINS) {
++            throw new IllegalArgumentException("more than " + MAX_DOMAINS + " domains");
++        }
++        for (String name : names) {
++            final String normal = name == null ? null : DnsFilterTable.normalize(name);
++            if (normal == null) {
++                throw new IllegalArgumentException("not a domain name: " + name);
++            }
++            out.add(normal);
++        }
++        return out;
++    }
++
++    @Nullable
++    private DnsFilterConfig readConfig() {
++        if (!mConfigFile.exists()) {
++            return null;
++        }
++        try {
++            final JSONObject json = new JSONObject(
++                    new String(mConfigFile.readFully(), StandardCharsets.UTF_8));
++            final DnsFilterConfig c = new DnsFilterConfig();
++            c.enabled = json.getBoolean("enabled");
++            c.allowedDomains = strings(json.getJSONArray("allowed"));
++            c.blockedDomains = strings(json.getJSONArray("blocked"));
++            c.exemptPackages = strings(json.getJSONArray("exempt"));
++            return check(c);
++        } catch (IOException | JSONException | IllegalArgumentException e) {
++            // The rules file from before stays in force.
++            Slog.e(TAG, "can't read the settings", e);
++            return null;
++        }
++    }
++
++    private void writeConfig(DnsFilterConfig c) {
++        FileOutputStream out = null;
++        try {
++            final byte[] json = new JSONObject()
++                    .put("enabled", c.enabled)
++                    .put("allowed", new JSONArray(c.allowedDomains))
++                    .put("blocked", new JSONArray(c.blockedDomains))
++                    .put("exempt", new JSONArray(c.exemptPackages))
++                    .toString().getBytes(StandardCharsets.UTF_8);
++            out = mConfigFile.startWrite();
++            out.write(json);
++            mConfigFile.finishWrite(out);
++        } catch (IOException | JSONException e) {
++            mConfigFile.failWrite(out);
++            throw new IllegalStateException("can't save the settings", e);
++        }
++    }
++
++    private static List<String> strings(JSONArray array) throws JSONException {
++        final List<String> out = new ArrayList<>();
++        for (int i = 0; i < array.length(); i++) {
++            out.add(array.getString(i));
++        }
++        return out;
++    }
++}
+diff --git a/services/java/com/android/server/SystemServer.java b/services/java/com/android/server/SystemServer.java
+index 67bf1a461e..fd1fef7a42 100644
+--- a/services/java/com/android/server/SystemServer.java
++++ b/services/java/com/android/server/SystemServer.java
+@@ -1829,6 +1829,10 @@ public final class SystemServer implements Dumpable {
+             mSystemServiceManager.startService(NetworkWatchlistService.Lifecycle.class);
+             t.traceEnd();
+ 
++            t.traceBegin("DnsFilterService");
++            mSystemServiceManager.startService(com.android.server.ext.DnsFilterService.class);
++            t.traceEnd();
++
+             t.traceBegin("PinnerService");
+             mSystemServiceManager.startService(PinnerService.class);
+             t.traceEnd();
+-- 
+2.43.0
+

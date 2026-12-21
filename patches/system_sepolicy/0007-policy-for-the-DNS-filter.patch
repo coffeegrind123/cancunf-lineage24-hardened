@@ -1,0 +1,140 @@
+From 749b6a1b4c8223b6ff6216fca87016df54a34531 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Mon, 21 Dec 2026 20:17:19 +0000
+Subject: [PATCH] policy for the DNS filter
+
+The dns_filter service in system_server, and its data directory: written
+by system_server only, read by netd. netd also writes its dump into
+system_server's pipe, for the log of what was blocked.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: I4005021d52f7de6dd64231b58c378949195a34cc
+---
+ build/soong/service_fuzzer_bindings.go | 1 +
+ contexts/file_contexts_test_data       | 2 ++
+ private/file.te                        | 3 +++
+ private/file_contexts                  | 1 +
+ private/netd.te                        | 7 +++++++
+ private/service.te                     | 1 +
+ private/service_contexts               | 1 +
+ private/system_server.te               | 4 ++++
+ 8 files changed, 20 insertions(+)
+
+diff --git a/build/soong/service_fuzzer_bindings.go b/build/soong/service_fuzzer_bindings.go
+index dd83ae0e8..b43b92ede 100644
+--- a/build/soong/service_fuzzer_bindings.go
++++ b/build/soong/service_fuzzer_bindings.go
+@@ -308,6 +308,7 @@ var (
+ 		"dexopt_chroot_setup":                                                  []string{"dexopt_chroot_setup_fuzzer"},
+ 		"diskstats":                                                            EXCEPTION_NO_FUZZER,
+ 		"display":                                                              EXCEPTION_NO_FUZZER,
++		"dns_filter":                                                           EXCEPTION_NO_FUZZER,
+ 		"dnsresolver":                                                          []string{"resolv_service_fuzzer"},
+ 		"domain_verification":                                                  EXCEPTION_NO_FUZZER,
+ 		"color_display":                                                        EXCEPTION_NO_FUZZER,
+diff --git a/contexts/file_contexts_test_data b/contexts/file_contexts_test_data
+index 999976f71..565b43b90 100644
+--- a/contexts/file_contexts_test_data
++++ b/contexts/file_contexts_test_data
+@@ -1056,6 +1056,8 @@
+ /data/misc/logd/test                                              misc_logd_file
+ /data/misc/media                                                  media_data_file
+ /data/misc/media/test                                             media_data_file
++/data/misc/dns_filter                                             dns_filter_data_file
++/data/misc/dns_filter/test                                        dns_filter_data_file
+ /data/misc/net                                                    net_data_file
+ /data/misc/net/test                                               net_data_file
+ /data/misc/network_watchlist                                      network_watchlist_data_file
+diff --git a/private/file.te b/private/file.te
+index 76160f144..541b16f44 100644
+--- a/private/file.te
++++ b/private/file.te
+@@ -21,6 +21,9 @@ type fs_bpf_cputimeinstate, fs_type, bpffs_type;
+ type fs_bpf_kernelwakelockduration, fs_type, bpffs_type;
+ type fs_bpf_dmabuf, fs_type, bpffs_type;
+ 
++# /data/misc/dns_filter
++type dns_filter_data_file, file_type, data_file_type, core_data_file_type;
++
+ # /data/system/mediadrm
+ type mediadrm_system_data_file, file_type, data_file_type, core_data_file_type;
+ 
+diff --git a/private/file_contexts b/private/file_contexts
+index 56977a1e9..827d69228 100644
+--- a/private/file_contexts
++++ b/private/file_contexts
+@@ -714,6 +714,7 @@
+ /data/misc/keystore(/.*)?       u:object_r:keystore_data_file:s0
+ /data/misc/logd(/.*)?           u:object_r:misc_logd_file:s0
+ /data/misc/media(/.*)?          u:object_r:media_data_file:s0
++/data/misc/dns_filter(/.*)?     u:object_r:dns_filter_data_file:s0
+ /data/misc/net(/.*)?            u:object_r:net_data_file:s0
+ /data/misc/network_watchlist(/.*)? u:object_r:network_watchlist_data_file:s0
+ /data/misc/telephonyconfig(/.*)? u:object_r:radio_data_file:s0
+diff --git a/private/netd.te b/private/netd.te
+index 38e373068..354df8bab 100644
+--- a/private/netd.te
++++ b/private/netd.te
+@@ -113,6 +113,10 @@ allow netd self:global_capability_class_set fowner;
+ # Needed to lock the iptables lock.
+ allow netd system_file:file lock;
+ 
++# The DNS filter: read its tables, and dump what was blocked into system_server's pipe.
++r_dir_file(netd, dns_filter_data_file)
++allow netd system_server:fifo_file { getattr write };
++
+ # Allow netd to spawn dnsmasq in it's own domain
+ allow netd dnsmasq:process { sigkill signal };
+ 
+@@ -162,6 +166,9 @@ add_service(netd, system_net_netd_service)
+ # Block device access.
+ neverallow netd dev_type:blk_file { read write };
+ 
++# Only system_server decides what the DNS filter blocks.
++neverallow { domain -init -system_server } dns_filter_data_file:file no_w_file_perms;
++
+ # ptrace any other app
+ neverallow netd { domain }:process ptrace;
+ 
+diff --git a/private/service.te b/private/service.te
+index 7e738f82c..8aaa4b1d1 100644
+--- a/private/service.te
++++ b/private/service.te
+@@ -13,6 +13,7 @@ type compos_service,                 service_manager_type;
+ type communal_service,               app_api_service, system_server_service, service_manager_type;
+ type content_restriction_service,    app_api_service, ephemeral_app_api_service, system_server_service, service_manager_type;
+ type d2d_connectivity_service,       system_api_service, system_server_service, service_manager_type;
++type dns_filter_service,             system_api_service, system_server_service, service_manager_type;
+ type dynamic_system_service,         system_api_service, system_server_service, service_manager_type;
+ type feature_flags_service,          app_api_service, system_server_service, service_manager_type;
+ type file_service,                   app_api_service, ephemeral_app_api_service, system_server_service, service_manager_type;
+diff --git a/private/service_contexts b/private/service_contexts
+index de000430b..49e43736b 100644
+--- a/private/service_contexts
++++ b/private/service_contexts
+@@ -299,6 +299,7 @@ devicestoragemonitor                      u:object_r:devicestoragemonitor_servic
+ dexopt_chroot_setup                       u:object_r:dexopt_chroot_setup_service:s0
+ diskstats                                 u:object_r:diskstats_service:s0
+ display                                   u:object_r:display_service:s0
++dns_filter                                u:object_r:dns_filter_service:s0
+ dnsresolver                               u:object_r:dnsresolver_service:s0
+ domain_verification                       u:object_r:domain_verification_service:s0
+ color_display                             u:object_r:color_display_service:s0
+diff --git a/private/system_server.te b/private/system_server.te
+index 25db5750a..6e1449982 100644
+--- a/private/system_server.te
++++ b/private/system_server.te
+@@ -710,6 +710,10 @@ allow system_server connectivityblob_data_file:file create_file_perms;
+ allow system_server emergency_data_file:dir create_dir_perms;
+ allow system_server emergency_data_file:file create_file_perms;
+ 
++# Manage /data/misc/dns_filter
++allow system_server dns_filter_data_file:dir create_dir_perms;
++allow system_server dns_filter_data_file:file create_file_perms;
++
+ # Manage /data/misc/network_watchlist
+ allow system_server network_watchlist_data_file:dir create_dir_perms;
+ allow system_server network_watchlist_data_file:file create_file_perms;
+-- 
+2.43.0
+

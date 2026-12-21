@@ -1,0 +1,1117 @@
+From e10e4e0fc523573367853b1b44be34ddbca3a089 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Mon, 21 Dec 2026 20:17:19 +0000
+Subject: [PATCH] add DNS filter
+
+Lookups of the names in the user's DNS filter get NXDOMAIN, for apps the
+user didn't exempt. The check wraps res_nsend(), which every lookup goes
+through, so it covers getaddrinfo(), gethostbyname() and
+android_res_nsend(), cached or not, with and without Private DNS. A CNAME
+to a blocked name counts too.
+
+system_server's DnsFilterService writes the compiled names to
+/data/misc/dns_filter. Without a valid rules file the filter is off. The
+system's own lookups are never filtered, so a list can't break Private
+DNS or network validation.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Change-Id: I40b4adcf3c34f4489851139d8962cf12b9f82a36
+---
+ Android.bp             |   3 +
+ DnsFilter.cpp          | 200 ++++++++++++++++++++++++++
+ DnsFilter.h            | 102 ++++++++++++++
+ DnsFilterCore.cpp      | 213 ++++++++++++++++++++++++++++
+ DnsFilterCore.h        | 103 ++++++++++++++
+ DnsFilterCoreTest.cpp  | 311 +++++++++++++++++++++++++++++++++++++++++
+ DnsResolverService.cpp |   7 +
+ res_send.cpp           |  36 ++++-
+ 8 files changed, 973 insertions(+), 2 deletions(-)
+ create mode 100644 DnsFilter.cpp
+ create mode 100644 DnsFilter.h
+ create mode 100644 DnsFilterCore.cpp
+ create mode 100644 DnsFilterCore.h
+ create mode 100644 DnsFilterCoreTest.cpp
+
+diff --git a/Android.bp b/Android.bp
+index 6ad4fa4..9a8d65f 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -274,6 +274,8 @@ cc_library {
+         "util.cpp",
+         "Dns64Configuration.cpp",
+         "DnsProxyListener.cpp",
++        "DnsFilter.cpp",
++        "DnsFilterCore.cpp",
+         "DnsQueryLog.cpp",
+         "DnsProxy.cpp",
+         "DnsResolver.cpp",
+@@ -412,6 +414,7 @@ filegroup {
+ filegroup {
+     name: "resolv_unit_test_files",
+     srcs: [
++        "DnsFilterCoreTest.cpp",
+         "DnsQueryLogTest.cpp",
+         "DnsStatsTest.cpp",
+         "ExperimentsTest.cpp",
+diff --git a/DnsFilter.cpp b/DnsFilter.cpp
+new file mode 100644
+index 0000000..f7c02af
+--- /dev/null
++++ b/DnsFilter.cpp
+@@ -0,0 +1,200 @@
++/*
++ * Copyright (C) 2026 The cancunf-lineage24-hardened Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#define LOG_TAG "resolv"
++
++#include "DnsFilter.h"
++
++#include <errno.h>
++#include <fcntl.h>
++#include <inttypes.h>
++#include <string.h>
++
++#include <vector>
++
++#include <android-base/file.h>
++#include <android-base/logging.h>
++#include <android-base/unique_fd.h>
++
++namespace android::net {
++
++using std::chrono::steady_clock;
++using std::chrono::system_clock;
++
++namespace {
++
++// How often lookups check for new files. A stat() of two files a second at most, only while there
++// are lookups.
++constexpr std::chrono::seconds kCheckInterval{1};
++
++// DnsFilterService reads the dump from a pipe (64 KiB) only once it is complete, so more would block
++// it. 100 entries without their names take under 8 KiB.
++constexpr size_t kMaxDumpedNames = 32 * 1024;
++
++bool sameFile(const struct stat& a, const struct stat& b) {
++    return a.st_dev == b.st_dev && a.st_ino == b.st_ino && a.st_size == b.st_size &&
++           a.st_mtim.tv_sec == b.st_mtim.tv_sec && a.st_mtim.tv_nsec == b.st_mtim.tv_nsec;
++}
++
++void dumpTable(netdutils::DumpWriter& dw, const char* name, const DnsFilterTable* table,
++               const std::string& error) {
++    if (table != nullptr) {
++        dw.println("%s: block=%zu allow=%zu apps=%zu created=%" PRIu64, name, table->blockCount(),
++                   table->allowCount(), table->appIdCount(), table->created());
++    } else {
++        dw.println("%s: none", name);
++    }
++    if (!error.empty()) dw.println("%s error: %s", name, error.c_str());
++}
++
++}  // namespace
++
++DnsFilter& DnsFilter::getInstance() {
++    // Never destroyed: lookup threads may outlive static destructors.
++    static DnsFilter* instance = new DnsFilter();
++    return *instance;
++}
++
++void DnsFilter::reload(Source& source) {
++    struct stat st = {};
++    if (stat(source.path, &st) != 0) {
++        if (errno != ENOENT) PLOG(ERROR) << "DnsFilter: stat " << source.path;
++        source.seen = {};
++        source.error.clear();
++        source.table.reset();
++        return;
++    }
++    if (sameFile(st, source.seen)) return;
++
++    base::unique_fd fd(open(source.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW));
++    // The file may have been replaced since stat(): remember the one that is read.
++    if (fd < 0 || fstat(fd, &st) != 0) {
++        PLOG(ERROR) << "DnsFilter: open " << source.path;
++        return;
++    }
++    source.seen = st;
++    source.error.clear();
++
++    std::unique_ptr<const DnsFilterTable> table;
++    if (!S_ISREG(st.st_mode) || st.st_size < 0 ||
++        static_cast<uint64_t>(st.st_size) > DnsFilterTable::kMaxFileSize) {
++        source.error = "not a regular file of a sane size";
++    } else {
++        std::vector<uint8_t> data(st.st_size);
++        if (base::ReadFully(fd, data.data(), data.size())) {
++            table = DnsFilterTable::parse(data, &source.error);
++        } else {
++            source.error = std::string("read: ") + strerror(errno);
++        }
++    }
++
++    if (table == nullptr) {
++        LOG(ERROR) << "DnsFilter: refused " << source.path << ": " << source.error;
++        return;
++    }
++    LOG(INFO) << "DnsFilter: loaded " << source.path << ", " << table->blockCount() << " blocked";
++    source.table = std::move(table);
++}
++
++DnsFilter::Tables DnsFilter::tables() {
++    std::lock_guard guard(mMutex);
++    const auto now = steady_clock::now();
++    if (now >= mNextCheck) {
++        // Under the lock on purpose: the first lookups after boot wait for the tables instead of
++        // slipping past them.
++        reload(mRules);
++        reload(mList);
++        mNextCheck = now + kCheckInterval;
++    }
++    return {mRules.table, mList.table};
++}
++
++DnsFilterVerdict DnsFilter::checkQuery(uid_t uid, std::span<const uint8_t> msg) {
++    const Tables t = tables();
++    if (t.rules == nullptr || !t.rules->enabled()) return DnsFilterVerdict::kAllowed;
++
++    const std::string name = dnsFilterQuestion(msg);
++    const DnsFilterVerdict verdict = dnsFilterCheck(t.rules.get(), t.list.get(), uid, name);
++    mQueries++;
++    if (verdict == DnsFilterVerdict::kBlocked) record(uid, name, "");
++    return verdict;
++}
++
++bool DnsFilter::isAnswerBlocked(uid_t uid, std::span<const uint8_t> msg,
++                                std::span<const uint8_t> answer) {
++    const std::vector<std::string> cnames = dnsFilterCnames(answer);
++    if (cnames.empty()) return false;
++
++    const Tables t = tables();
++    for (const std::string& cname : cnames) {
++        if (dnsFilterCheck(t.rules.get(), t.list.get(), uid, cname) == DnsFilterVerdict::kBlocked) {
++            record(uid, dnsFilterQuestion(msg), cname);
++            return true;
++        }
++    }
++    return false;
++}
++
++void DnsFilter::record(uid_t uid, const std::string& name, const std::string& cname) {
++    mBlockedQueries++;
++    const int64_t nowMs = std::chrono::duration_cast<std::chrono::milliseconds>(
++                                  system_clock::now().time_since_epoch())
++                                  .count();
++
++    std::lock_guard guard(mLogMutex);
++    // One lookup is usually two queries (A and AAAA), and apps retry: keep one entry per name.
++    for (auto it = mLog.begin(); it != mLog.end(); ++it) {
++        if (it->uid != uid || it->name != name || it->cname != cname) continue;
++        Blocked entry = std::move(*it);
++        mLog.erase(it);
++        entry.timeMs = nowMs;
++        entry.count++;
++        mLog.push_back(std::move(entry));
++        return;
++    }
++    if (mLog.size() >= kLogSize) mLog.pop_front();
++    mLog.push_back({nowMs, uid, 1, name, cname});
++}
++
++void DnsFilter::dump(netdutils::DumpWriter& dw, bool verbose) {
++    const Tables t = tables();
++    std::string rulesError, listError;
++    {
++        std::lock_guard guard(mMutex);
++        rulesError = mRules.error;
++        listError = mList.error;
++    }
++
++    dw.println("DnsFilter: %s", t.rules != nullptr && t.rules->enabled() ? "on" : "off");
++    netdutils::ScopedIndent indent(dw);
++    dumpTable(dw, "rules", t.rules.get(), rulesError);
++    dumpTable(dw, "list", t.list.get(), listError);
++    dw.println("queries=%" PRIu64 " blocked=%" PRIu64, mQueries.load(), mBlockedQueries.load());
++    if (!verbose) return;
++
++    // Names come from ns_name_ntop(), which escapes spaces and control characters, so the fields
++    // can be split at spaces.
++    std::lock_guard guard(mLogMutex);
++    size_t size = 0;
++    for (auto it = mLog.rbegin(); it != mLog.rend(); ++it) {
++        size += it->name.size() + it->cname.size();
++        if (size > kMaxDumpedNames) break;
++        dw.println("entry %" PRId64 " %u %u %s %s", it->timeMs, it->uid, it->count,
++                   it->name.c_str(), it->cname.empty() ? "-" : it->cname.c_str());
++    }
++}
++
++}  // namespace android::net
+diff --git a/DnsFilter.h b/DnsFilter.h
+new file mode 100644
+index 0000000..6a09b28
+--- /dev/null
++++ b/DnsFilter.h
+@@ -0,0 +1,102 @@
++/*
++ * Copyright (C) 2026 The cancunf-lineage24-hardened Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <sys/stat.h>
++
++#include <atomic>
++#include <chrono>
++#include <deque>
++#include <memory>
++#include <mutex>
++#include <span>
++#include <string>
++#include <string_view>
++
++#include <android-base/thread_annotations.h>
++#include <netdutils/DumpWriter.h>
++
++#include "DnsFilterCore.h"
++
++namespace android::net {
++
++// Blocks lookups of the names in the user's DNS filter. DnsFilterService in system_server writes
++// two compiled tables (DnsFilterCore.h): "rules" (on/off, the user's own entries, exempt apps) and
++// "list" (the merged blocklists). It replaces them with rename(), and this class notices.
++//
++// Without a valid rules table the filter is off. A damaged table is refused and the one loaded
++// before it stays in use.
++class DnsFilter {
++  public:
++    static constexpr std::string_view DUMP_KEYWORD = "dnsfilter";
++
++    static DnsFilter& getInstance();
++
++    // Call before a query is looked up in the cache or sent, whichever API it came from.
++    DnsFilterVerdict checkQuery(uid_t uid, std::span<const uint8_t> msg);
++
++    // Whether an answer to a kNone query gets its data through a CNAME to a blocked name.
++    bool isAnswerBlocked(uid_t uid, std::span<const uint8_t> msg, std::span<const uint8_t> answer);
++
++    // State and counts. |verbose| adds the blocked names, for DnsFilterService only: they are
++    // private, and bug reports include the plain dump.
++    void dump(netdutils::DumpWriter& dw, bool verbose);
++
++  private:
++    struct Source {
++        explicit Source(const char* path) : path(path) {}
++
++        const char* const path;
++        struct stat seen = {};  // the file last read, good or not
++        std::string error;      // why that file was refused, or empty
++        std::shared_ptr<const DnsFilterTable> table;
++    };
++
++    struct Tables {
++        std::shared_ptr<const DnsFilterTable> rules;
++        std::shared_ptr<const DnsFilterTable> list;
++    };
++
++    struct Blocked {
++        int64_t timeMs;
++        uid_t uid;
++        uint32_t count;
++        std::string name;
++        std::string cname;  // the blocked CNAME target, or empty
++    };
++
++    static constexpr size_t kLogSize = 100;
++
++    DnsFilter() = default;
++
++    Tables tables() EXCLUDES(mMutex);
++    static void reload(Source& source);
++    void record(uid_t uid, const std::string& name, const std::string& cname) EXCLUDES(mLogMutex);
++
++    std::mutex mMutex;
++    Source mRules GUARDED_BY(mMutex){"/data/misc/dns_filter/rules"};
++    Source mList GUARDED_BY(mMutex){"/data/misc/dns_filter/list"};
++    std::chrono::steady_clock::time_point mNextCheck GUARDED_BY(mMutex);
++
++    std::atomic<uint64_t> mQueries = 0;
++    std::atomic<uint64_t> mBlockedQueries = 0;
++
++    std::mutex mLogMutex;
++    std::deque<Blocked> mLog GUARDED_BY(mLogMutex);
++};
++
++}  // namespace android::net
+diff --git a/DnsFilterCore.cpp b/DnsFilterCore.cpp
+new file mode 100644
+index 0000000..ff5d910
+--- /dev/null
++++ b/DnsFilterCore.cpp
+@@ -0,0 +1,213 @@
++/*
++ * Copyright (C) 2026 The cancunf-lineage24-hardened Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "DnsFilterCore.h"
++
++#include <arpa/nameser.h>
++#include <netinet/in.h>
++#include <string.h>
++
++#include <algorithm>
++
++#include <openssl/sha.h>
++
++namespace android::net {
++namespace {
++
++constexpr char kMagic[] = "DNSFLT01";
++constexpr size_t kMagicSize = sizeof(kMagic) - 1;
++
++// Same split as cutils/multiuser.h.
++constexpr uid_t kUserOffset = 100000;
++constexpr uint32_t kFirstApplicationAppId = 10000;
++
++// Byte by byte, so neither alignment nor host byte order matters.
++template <typename T>
++T readLe(const uint8_t* p) {
++    T v = 0;
++    for (size_t i = 0; i < sizeof(T); i++) v |= static_cast<T>(p[i]) << (8 * i);
++    return v;
++}
++
++// Reads |count| values and checks that they are strictly ascending, which the binary search needs.
++template <typename T>
++bool readSorted(const uint8_t* p, size_t count, std::vector<T>* out) {
++    out->resize(count);
++    for (size_t i = 0; i < count; i++) {
++        (*out)[i] = readLe<T>(p + i * sizeof(T));
++        if (i > 0 && (*out)[i] <= (*out)[i - 1]) return false;
++    }
++    return true;
++}
++
++// Hashes of |name| and each of its parents: a.b.c -> a.b.c, b.c, c.
++std::vector<uint64_t> suffixHashes(std::string_view name) {
++    while (name.ends_with('.')) name.remove_suffix(1);
++    std::string lower(name);
++    for (char& c : lower) {
++        if (c >= 'A' && c <= 'Z') c += 'a' - 'A';
++    }
++
++    std::vector<uint64_t> hashes;
++    std::string_view rest(lower);
++    while (!rest.empty()) {
++        hashes.push_back(dnsFilterHash(rest));
++        const size_t dot = rest.find('.');
++        if (dot == std::string_view::npos) break;
++        rest.remove_prefix(dot + 1);
++    }
++    return hashes;
++}
++
++}  // namespace
++
++uint64_t dnsFilterHash(std::string_view lowerName) {
++    uint8_t digest[SHA256_DIGEST_LENGTH];
++    SHA256(reinterpret_cast<const uint8_t*>(lowerName.data()), lowerName.size(), digest);
++    return readLe<uint64_t>(digest);
++}
++
++std::unique_ptr<const DnsFilterTable> DnsFilterTable::parse(std::span<const uint8_t> data,
++                                                            std::string* error) {
++    if (data.size() < kHeaderSize + kDigestSize || data.size() > kMaxFileSize) {
++        *error = "bad size " + std::to_string(data.size());
++        return nullptr;
++    }
++    if (memcmp(data.data(), kMagic, kMagicSize) != 0) {
++        *error = "bad magic";
++        return nullptr;
++    }
++
++    const uint64_t blockCount = readLe<uint32_t>(&data[12]);
++    const uint64_t allowCount = readLe<uint32_t>(&data[16]);
++    const uint64_t appIdCount = readLe<uint32_t>(&data[20]);
++    // 64-bit sums of 32-bit counts: they can't overflow.
++    const uint64_t want = kHeaderSize + (blockCount + allowCount) * sizeof(uint64_t) +
++                          appIdCount * sizeof(uint32_t) + kDigestSize;
++    if (want != data.size()) {
++        *error = "size " + std::to_string(data.size()) + ", header says " + std::to_string(want);
++        return nullptr;
++    }
++
++    const size_t bodySize = data.size() - kDigestSize;
++    uint8_t digest[SHA256_DIGEST_LENGTH];
++    SHA256(data.data(), bodySize, digest);
++    if (memcmp(digest, &data[bodySize], kDigestSize) != 0) {
++        *error = "checksum mismatch";
++        return nullptr;
++    }
++
++    std::unique_ptr<DnsFilterTable> table(new DnsFilterTable());
++    table->mFlags = readLe<uint32_t>(&data[8]);
++    table->mCreated = readLe<uint64_t>(&data[24]);
++    const uint8_t* p = data.data() + kHeaderSize;
++    bool sorted = readSorted(p, blockCount, &table->mBlock);
++    p += blockCount * sizeof(uint64_t);
++    sorted = sorted && readSorted(p, allowCount, &table->mAllow);
++    p += allowCount * sizeof(uint64_t);
++    sorted = sorted && readSorted(p, appIdCount, &table->mAppIds);
++    if (!sorted) {
++        *error = "entries not sorted";
++        return nullptr;
++    }
++    return table;
++}
++
++bool DnsFilterTable::exempts(uint32_t appId) const {
++    return std::binary_search(mAppIds.begin(), mAppIds.end(), appId);
++}
++
++bool DnsFilterTable::containsAny(const std::vector<uint64_t>& set,
++                                 std::span<const uint64_t> suffixes) {
++    return std::any_of(suffixes.begin(), suffixes.end(), [&set](uint64_t hash) {
++        return std::binary_search(set.begin(), set.end(), hash);
++    });
++}
++
++DnsFilterVerdict dnsFilterCheck(const DnsFilterTable* rules, const DnsFilterTable* list, uid_t uid,
++                                std::string_view name) {
++    if (rules == nullptr || !rules->enabled()) return DnsFilterVerdict::kAllowed;
++
++    // The system's own lookups stay unfiltered. Lists that block DoH servers or connectivity check
++    // hosts would otherwise break Private DNS and network validation.
++    const uint32_t appId = uid % kUserOffset;
++    if (appId < kFirstApplicationAppId || rules->exempts(appId)) return DnsFilterVerdict::kAllowed;
++
++    const std::vector<uint64_t> suffixes = suffixHashes(name);
++    if (rules->allows(suffixes)) return DnsFilterVerdict::kAllowed;
++    if (rules->blocks(suffixes)) return DnsFilterVerdict::kBlocked;
++    if (list == nullptr) return DnsFilterVerdict::kNone;
++    if (list->allows(suffixes)) return DnsFilterVerdict::kAllowed;
++    if (list->blocks(suffixes)) return DnsFilterVerdict::kBlocked;
++    return DnsFilterVerdict::kNone;
++}
++
++std::string dnsFilterQuestion(std::span<const uint8_t> msg) {
++    ns_msg handle;
++    ns_rr rr;
++    if (ns_initparse(msg.data(), msg.size(), &handle) < 0 ||
++        ns_parserr(&handle, ns_s_qd, 0, &rr) < 0) {
++        return {};
++    }
++    return ns_rr_name(rr);
++}
++
++std::vector<std::string> dnsFilterCnames(std::span<const uint8_t> answer) {
++    std::vector<std::string> names;
++    ns_msg handle;
++    if (ns_initparse(answer.data(), answer.size(), &handle) < 0) return names;
++
++    for (int i = 0; i < ns_msg_count(handle, ns_s_an); i++) {
++        ns_rr rr;
++        if (ns_parserr(&handle, ns_s_an, i, &rr) < 0) break;
++        if (ns_rr_type(rr) != ns_t_cname) continue;
++
++        char name[NS_MAXDNAME];
++        if (ns_name_uncompress(ns_msg_base(handle), ns_msg_end(handle), ns_rr_rdata(rr), name,
++                               sizeof(name)) < 0) {
++            continue;
++        }
++        names.emplace_back(name);
++    }
++    return names;
++}
++
++ssize_t dnsFilterNxdomain(std::span<const uint8_t> query, std::span<uint8_t> answer) {
++    if (query.size() < NS_HFIXEDSZ) return -1;
++    const uint8_t* question = query.data() + NS_HFIXEDSZ;
++    const int questionSize = ns_skiprr(question, query.data() + query.size(), ns_s_qd, 1);
++    if (questionSize < 0) return -1;
++    const size_t size = NS_HFIXEDSZ + questionSize;
++    if (answer.size() < size) return -1;
++
++    memcpy(answer.data(), query.data(), size);
++    HEADER header;
++    memcpy(&header, answer.data(), sizeof(header));
++    header.qr = 1;
++    header.aa = 0;
++    header.tc = 0;
++    header.ra = 1;
++    header.ad = 0;
++    header.rcode = ns_r_nxdomain;
++    header.qdcount = htons(1);
++    header.ancount = 0;
++    header.nscount = 0;
++    header.arcount = 0;
++    memcpy(answer.data(), &header, sizeof(header));
++    return size;
++}
++
++}  // namespace android::net
+diff --git a/DnsFilterCore.h b/DnsFilterCore.h
+new file mode 100644
+index 0000000..5b0367c
+--- /dev/null
++++ b/DnsFilterCore.h
+@@ -0,0 +1,103 @@
++/*
++ * Copyright (C) 2026 The cancunf-lineage24-hardened Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#pragma once
++
++#include <sys/types.h>
++
++#include <cstdint>
++#include <memory>
++#include <span>
++#include <string>
++#include <string_view>
++#include <vector>
++
++// The parts of the DNS filter that need nothing from Android: the compiled table format, the
++// lookup, and the DNS message handling. DnsFilter.h adds the files, the log and the dump.
++//
++// Compiled table, little-endian (written by android.ext.dnsfilter.DnsFilterTable):
++//
++//   0   magic "DNSFLT01"
++//   8   u32 flags        bit 0: filter on (only read from the rules table)
++//   12  u32 blockCount
++//   16  u32 allowCount
++//   20  u32 appIdCount
++//   24  u64 created      ms since the epoch
++//   32  u64 block[]      sorted, unique
++//       u64 allow[]      sorted, unique
++//       u32 appIds[]     sorted, unique: apps the filter leaves alone
++//       u8  sha256[32]   of everything before it
++//
++// A name is stored as the first 8 bytes of SHA-256(name in lower case, no trailing dot), read as
++// a little-endian u64. An entry covers the name and all its subdomains.
++namespace android::net {
++
++uint64_t dnsFilterHash(std::string_view lowerName);
++
++class DnsFilterTable {
++  public:
++    static constexpr size_t kHeaderSize = 32;
++    static constexpr size_t kDigestSize = 32;
++    static constexpr size_t kMaxFileSize = 24 * 1024 * 1024;
++    static constexpr uint32_t kFlagEnabled = 1;
++
++    // Returns nullptr and sets |error| unless |data| is a complete, well-formed table.
++    static std::unique_ptr<const DnsFilterTable> parse(std::span<const uint8_t> data,
++                                                       std::string* error);
++
++    bool enabled() const { return mFlags & kFlagEnabled; }
++    uint64_t created() const { return mCreated; }
++    size_t blockCount() const { return mBlock.size(); }
++    size_t allowCount() const { return mAllow.size(); }
++    size_t appIdCount() const { return mAppIds.size(); }
++
++    bool blocks(std::span<const uint64_t> suffixes) const { return containsAny(mBlock, suffixes); }
++    bool allows(std::span<const uint64_t> suffixes) const { return containsAny(mAllow, suffixes); }
++    bool exempts(uint32_t appId) const;
++
++  private:
++    DnsFilterTable() = default;
++    static bool containsAny(const std::vector<uint64_t>& set, std::span<const uint64_t> suffixes);
++
++    uint32_t mFlags = 0;
++    uint64_t mCreated = 0;
++    std::vector<uint64_t> mBlock;
++    std::vector<uint64_t> mAllow;
++    std::vector<uint32_t> mAppIds;
++};
++
++enum class DnsFilterVerdict {
++    kNone,     // no entry matches
++    kAllowed,  // the filter is off, the app is exempt, or an allow entry matches
++    kBlocked,
++};
++
++// The user's rules win over the list, and in each of them an allow entry wins over a block entry.
++// |rules| or |list| may be null; without rules the filter is off.
++DnsFilterVerdict dnsFilterCheck(const DnsFilterTable* rules, const DnsFilterTable* list, uid_t uid,
++                                std::string_view name);
++
++// The name in the first question, or an empty string if |msg| has none.
++std::string dnsFilterQuestion(std::span<const uint8_t> msg);
++
++// The targets of the CNAME records in the answer section.
++std::vector<std::string> dnsFilterCnames(std::span<const uint8_t> answer);
++
++// Writes an NXDOMAIN response to |query| into |answer|. Returns its length, or -1 if |query| is
++// malformed or |answer| too small.
++ssize_t dnsFilterNxdomain(std::span<const uint8_t> query, std::span<uint8_t> answer);
++
++}  // namespace android::net
+diff --git a/DnsFilterCoreTest.cpp b/DnsFilterCoreTest.cpp
+new file mode 100644
+index 0000000..7ab25a2
+--- /dev/null
++++ b/DnsFilterCoreTest.cpp
+@@ -0,0 +1,311 @@
++/*
++ * Copyright (C) 2026 The cancunf-lineage24-hardened Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++#include "DnsFilterCore.h"
++
++#include <arpa/nameser.h>
++
++#include <algorithm>
++#include <cstdlib>
++#include <fstream>
++#include <iterator>
++
++#include <gtest/gtest.h>
++#include <openssl/sha.h>
++
++namespace android::net {
++namespace {
++
++constexpr uid_t kApp = 10123;
++constexpr uid_t kExemptApp = 10200;
++
++template <typename T>
++void put(std::vector<uint8_t>* out, T v) {
++    for (size_t i = 0; i < sizeof(T); i++) out->push_back(static_cast<uint8_t>(v >> (8 * i)));
++}
++
++void seal(std::vector<uint8_t>* data) {
++    uint8_t digest[SHA256_DIGEST_LENGTH];
++    SHA256(data->data(), data->size(), digest);
++    data->insert(data->end(), digest, digest + sizeof(digest));
++}
++
++std::vector<uint64_t> hashes(const std::vector<std::string>& names) {
++    std::vector<uint64_t> out;
++    for (const auto& name : names) out.push_back(dnsFilterHash(name));
++    std::sort(out.begin(), out.end());
++    return out;
++}
++
++std::vector<uint8_t> build(bool enabled, const std::vector<uint64_t>& block,
++                           const std::vector<uint64_t>& allow = {},
++                           const std::vector<uint32_t>& appIds = {}) {
++    const std::string magic = "DNSFLT01";
++    std::vector<uint8_t> out(magic.begin(), magic.end());
++    put<uint32_t>(&out, enabled ? 1 : 0);
++    put<uint32_t>(&out, block.size());
++    put<uint32_t>(&out, allow.size());
++    put<uint32_t>(&out, appIds.size());
++    put<uint64_t>(&out, 1234567890123);
++    for (uint64_t v : block) put(&out, v);
++    for (uint64_t v : allow) put(&out, v);
++    for (uint32_t v : appIds) put(&out, v);
++    seal(&out);
++    return out;
++}
++
++std::unique_ptr<const DnsFilterTable> table(const std::vector<uint8_t>& data) {
++    std::string error;
++    auto t = DnsFilterTable::parse(data, &error);
++    EXPECT_NE(nullptr, t) << error;
++    return t;
++}
++
++std::string parseError(const std::vector<uint8_t>& data) {
++    std::string error;
++    EXPECT_EQ(nullptr, DnsFilterTable::parse(data, &error));
++    return error;
++}
++
++void putName(std::vector<uint8_t>* out, const std::vector<std::string>& labels) {
++    for (const auto& label : labels) {
++        out->push_back(label.size());
++        out->insert(out->end(), label.begin(), label.end());
++    }
++    out->push_back(0);
++}
++
++void put16(std::vector<uint8_t>* out, uint16_t v) {
++    out->push_back(v >> 8);
++    out->push_back(v & 0xff);
++}
++
++std::vector<uint8_t> message(uint16_t flags, const std::vector<std::string>& question,
++                             uint16_t ancount, uint16_t arcount) {
++    std::vector<uint8_t> out;
++    put16(&out, 0xbeef);
++    put16(&out, flags);
++    put16(&out, 1);
++    put16(&out, ancount);
++    put16(&out, 0);
++    put16(&out, arcount);
++    putName(&out, question);
++    put16(&out, ns_t_a);
++    put16(&out, ns_c_in);
++    return out;
++}
++
++}  // namespace
++
++TEST(DnsFilterCoreTest, HashMatchesSha256Prefix) {
++    // printf example.com | sha256sum -> a379a6f6eeafb9a5...
++    EXPECT_EQ(0xa5b9afeef6a679a3u, dnsFilterHash("example.com"));
++}
++
++TEST(DnsFilterCoreTest, ParsesTable) {
++    const auto t = table(build(true, hashes({"a.com", "b.com"}), hashes({"c.com"}), {10200, 10300}));
++    ASSERT_NE(nullptr, t);
++    EXPECT_TRUE(t->enabled());
++    EXPECT_EQ(2u, t->blockCount());
++    EXPECT_EQ(1u, t->allowCount());
++    EXPECT_EQ(2u, t->appIdCount());
++    EXPECT_EQ(1234567890123u, t->created());
++}
++
++TEST(DnsFilterCoreTest, RefusesDamagedTables) {
++    const auto good = build(true, hashes({"a.com", "b.com"}));
++
++    EXPECT_EQ("bad size 0", parseError({}));
++    EXPECT_EQ("bad size 63", parseError(std::vector<uint8_t>(63)));
++
++    auto bad = good;
++    bad[0] = 'X';
++    EXPECT_EQ("bad magic", parseError(bad));
++
++    // Every single-byte change is caught, whichever check sees it first.
++    for (size_t i = 0; i < good.size(); i++) {
++        bad = good;
++        bad[i] ^= 0x01;
++        EXPECT_NE("", parseError(bad)) << "byte " << i;
++    }
++    // So is every truncation.
++    for (size_t n = 0; n < good.size(); n++) {
++        EXPECT_NE("", parseError({good.begin(), good.begin() + n})) << "length " << n;
++    }
++
++    // Counts far larger than the file.
++    bad.assign(good.begin(), good.end() - DnsFilterTable::kDigestSize);
++    std::fill(bad.begin() + 12, bad.begin() + 24, 0xff);
++    seal(&bad);
++    EXPECT_NE(std::string::npos, parseError(bad).find("header says"));
++
++    // Valid checksum, but a binary search would miss entries.
++    EXPECT_EQ("entries not sorted", parseError(build(true, {2, 1})));
++    EXPECT_EQ("entries not sorted", parseError(build(true, {1, 1})));
++    EXPECT_EQ("entries not sorted", parseError(build(true, {}, {2, 1})));
++    EXPECT_EQ("entries not sorted", parseError(build(true, {}, {}, {2, 1})));
++}
++
++TEST(DnsFilterCoreTest, BlocksNameAndSubdomains) {
++    const auto rules = table(build(true, {}));
++    const auto list = table(build(false, hashes({"ads.example.com"})));
++    const auto check = [&](std::string_view name) {
++        return dnsFilterCheck(rules.get(), list.get(), kApp, name);
++    };
++
++    EXPECT_EQ(DnsFilterVerdict::kBlocked, check("ads.example.com"));
++    EXPECT_EQ(DnsFilterVerdict::kBlocked, check("x.y.ads.example.com"));
++    EXPECT_EQ(DnsFilterVerdict::kBlocked, check("ADS.Example.COM"));
++    EXPECT_EQ(DnsFilterVerdict::kBlocked, check("ads.example.com."));
++
++    EXPECT_EQ(DnsFilterVerdict::kNone, check("example.com"));
++    EXPECT_EQ(DnsFilterVerdict::kNone, check("badads.example.com"));
++    EXPECT_EQ(DnsFilterVerdict::kNone, check("ads.example.com.evil.net"));
++    EXPECT_EQ(DnsFilterVerdict::kNone, check(""));
++    EXPECT_EQ(DnsFilterVerdict::kNone, check("."));
++    EXPECT_EQ(DnsFilterVerdict::kNone, check("localhost"));
++}
++
++TEST(DnsFilterCoreTest, Precedence) {
++    const auto rules = table(build(true, hashes({"both.com", "mine.com", "sub.listallow.com"}),
++                                   hashes({"both.com", "ok.listed.com"})));
++    const auto list =
++            table(build(false, hashes({"listed.com", "listboth.com"}),
++                        hashes({"listallow.com", "good.listboth.com"})));
++    const auto check = [&](std::string_view name) {
++        return dnsFilterCheck(rules.get(), list.get(), kApp, name);
++    };
++
++    EXPECT_EQ(DnsFilterVerdict::kBlocked, check("listed.com"));
++    EXPECT_EQ(DnsFilterVerdict::kAllowed, check("ok.listed.com"));
++    EXPECT_EQ(DnsFilterVerdict::kAllowed, check("both.com"));
++    EXPECT_EQ(DnsFilterVerdict::kBlocked, check("mine.com"));
++    EXPECT_EQ(DnsFilterVerdict::kBlocked, check("sub.listallow.com"));
++    EXPECT_EQ(DnsFilterVerdict::kAllowed, check("listallow.com"));
++    EXPECT_EQ(DnsFilterVerdict::kBlocked, check("listboth.com"));
++    EXPECT_EQ(DnsFilterVerdict::kAllowed, check("good.listboth.com"));
++}
++
++TEST(DnsFilterCoreTest, OffExemptAndSystem) {
++    const auto on = table(build(true, hashes({"a.com"}), {}, {kExemptApp}));
++    const auto off = table(build(false, hashes({"a.com"})));
++    const auto list = table(build(true, hashes({"a.com"})));
++
++    EXPECT_EQ(DnsFilterVerdict::kBlocked, dnsFilterCheck(on.get(), nullptr, kApp, "a.com"));
++    EXPECT_EQ(DnsFilterVerdict::kAllowed, dnsFilterCheck(off.get(), list.get(), kApp, "a.com"));
++    // The list's own flag must not turn the filter on.
++    EXPECT_EQ(DnsFilterVerdict::kAllowed, dnsFilterCheck(nullptr, list.get(), kApp, "a.com"));
++
++    EXPECT_EQ(DnsFilterVerdict::kAllowed, dnsFilterCheck(on.get(), nullptr, kExemptApp, "a.com"));
++    // The same app in another profile.
++    EXPECT_EQ(DnsFilterVerdict::kAllowed,
++              dnsFilterCheck(on.get(), nullptr, 1000000 + kExemptApp, "a.com"));
++    EXPECT_EQ(DnsFilterVerdict::kBlocked,
++              dnsFilterCheck(on.get(), nullptr, 1000000 + kApp, "a.com"));
++
++    for (uid_t uid : {0, 1000, 1073, 2000, 9999, 1001000}) {
++        EXPECT_EQ(DnsFilterVerdict::kAllowed, dnsFilterCheck(on.get(), nullptr, uid, "a.com"))
++                << uid;
++    }
++}
++
++TEST(DnsFilterCoreTest, NxdomainAnswersTheQuestion) {
++    // RD set, plus an EDNS OPT record that must not be copied.
++    auto query = message(0x0100, {"ads", "example", "com"}, 0, 1);
++    const size_t questionEnd = query.size();
++    query.insert(query.end(), {0, 0, 41, 0x10, 0, 0, 0, 0, 0, 0, 0});
++    EXPECT_EQ("ads.example.com", dnsFilterQuestion(query));
++
++    std::vector<uint8_t> answer(512);
++    const ssize_t n = dnsFilterNxdomain(query, answer);
++    ASSERT_EQ(static_cast<ssize_t>(questionEnd), n);
++    answer.resize(n);
++
++    EXPECT_EQ("ads.example.com", dnsFilterQuestion(answer));
++    ns_msg handle;
++    ASSERT_EQ(0, ns_initparse(answer.data(), answer.size(), &handle));
++    EXPECT_EQ(0xbeef, ns_msg_id(handle));
++    EXPECT_EQ(1, ns_msg_getflag(handle, ns_f_qr));
++    EXPECT_EQ(1, ns_msg_getflag(handle, ns_f_rd));
++    EXPECT_EQ(1, ns_msg_getflag(handle, ns_f_ra));
++    EXPECT_EQ(ns_r_nxdomain, ns_msg_getflag(handle, ns_f_rcode));
++    EXPECT_EQ(1, ns_msg_count(handle, ns_s_qd));
++    EXPECT_EQ(0, ns_msg_count(handle, ns_s_an));
++    EXPECT_EQ(0, ns_msg_count(handle, ns_s_ar));
++}
++
++TEST(DnsFilterCoreTest, NxdomainRefusesBadInput) {
++    const auto query = message(0x0100, {"a", "com"}, 0, 0);
++    std::vector<uint8_t> answer(512);
++
++    EXPECT_EQ(-1, dnsFilterNxdomain({}, answer));
++    for (size_t n = 0; n < query.size(); n++) {
++        EXPECT_EQ(-1, dnsFilterNxdomain(std::span(query).first(n), answer)) << n;
++    }
++    EXPECT_EQ(-1, dnsFilterNxdomain(query, std::span(answer).first(query.size() - 1)));
++    EXPECT_EQ("", dnsFilterQuestion(std::span(query).first(5)));
++}
++
++TEST(DnsFilterCoreTest, FindsCnames) {
++    auto answer = message(0x8180, {"www", "shop", "com"}, 2, 0);
++    // www.shop.com CNAME track.ads.net, then track.ads.net A 192.0.2.1
++    const std::vector<uint8_t> owner = {0xc0, NS_HFIXEDSZ};
++    answer.insert(answer.end(), owner.begin(), owner.end());
++    put16(&answer, ns_t_cname);
++    put16(&answer, ns_c_in);
++    put16(&answer, 0);
++    put16(&answer, 60);
++    std::vector<uint8_t> target;
++    putName(&target, {"track", "ads", "net"});
++    put16(&answer, target.size());
++    const size_t targetOffset = answer.size();
++    answer.insert(answer.end(), target.begin(), target.end());
++    put16(&answer, 0xc000 | targetOffset);
++    put16(&answer, ns_t_a);
++    put16(&answer, ns_c_in);
++    put16(&answer, 0);
++    put16(&answer, 60);
++    put16(&answer, 4);
++    answer.insert(answer.end(), {192, 0, 2, 1});
++
++    EXPECT_EQ(std::vector<std::string>{"track.ads.net"}, dnsFilterCnames(answer));
++    EXPECT_TRUE(dnsFilterCnames(message(0x8180, {"www", "shop", "com"}, 0, 0)).empty());
++    // Damaged answers: no crash, whatever is found.
++    for (size_t n = 0; n < answer.size(); n++) {
++        dnsFilterCnames(std::span(answer).first(n));
++    }
++}
++
++// The writer is Java (android.ext.dnsfilter.DnsFilterTable). CI writes a table with it and passes
++// the path here, so the two sides can't drift apart.
++TEST(DnsFilterCoreTest, ReadsTableWrittenByJava) {
++    const char* path = getenv("DNS_FILTER_JAVA_TABLE");
++    if (path == nullptr) GTEST_SKIP() << "DNS_FILTER_JAVA_TABLE not set";
++
++    std::ifstream in(path, std::ios::binary);
++    const std::vector<uint8_t> data{std::istreambuf_iterator<char>(in), {}};
++    const auto rules = table(data);
++    ASSERT_NE(nullptr, rules);
++    EXPECT_TRUE(rules->enabled());
++    EXPECT_EQ(DnsFilterVerdict::kBlocked, dnsFilterCheck(rules.get(), nullptr, kApp, "x.ads.com"));
++    EXPECT_EQ(DnsFilterVerdict::kAllowed, dnsFilterCheck(rules.get(), nullptr, kApp, "ok.ads.com"));
++    EXPECT_EQ(DnsFilterVerdict::kAllowed,
++              dnsFilterCheck(rules.get(), nullptr, kExemptApp, "x.ads.com"));
++    EXPECT_EQ(DnsFilterVerdict::kNone, dnsFilterCheck(rules.get(), nullptr, kApp, "example.com"));
++    EXPECT_EQ(1000u, rules->blockCount());
++}
++
++}  // namespace android::net
+diff --git a/DnsResolverService.cpp b/DnsResolverService.cpp
+index 9220434..09f2a5b 100644
+--- a/DnsResolverService.cpp
++++ b/DnsResolverService.cpp
+@@ -28,6 +28,7 @@
+ #include <netdutils/DumpWriter.h>
+ #include <private/android_filesystem_config.h>  // AID_SYSTEM
+ 
++#include "DnsFilter.h"
+ #include "DnsResolver.h"
+ #include "Experiments.h"
+ #include "NetdPermissions.h"  // PERM_*
+@@ -111,6 +112,11 @@ binder_status_t DnsResolverService::dump(int fd, const char** args, uint32_t num
+         return STATUS_OK;
+     }
+ 
++    if (numArgs == 1 && std::string(args[0]) == DnsFilter::DUMP_KEYWORD) {
++        DnsFilter::getInstance().dump(dw, /*verbose=*/true);
++        return STATUS_OK;
++    }
++
+     for (auto netId : resolv_list_caches()) {
+         dw.println("NetId: %u", netId);
+         gDnsResolv->resolverCtrl.dump(dw, netId);
+@@ -119,6 +125,7 @@ binder_status_t DnsResolverService::dump(int fd, const char** args, uint32_t num
+ 
+     PrivateDnsConfiguration::getInstance().dump(dw);
+     Experiments::getInstance()->dump(dw);
++    DnsFilter::getInstance().dump(dw, /*verbose=*/false);
+     return STATUS_OK;
+ }
+ 
+diff --git a/res_send.cpp b/res_send.cpp
+index 4a479ed..373ec2c 100644
+--- a/res_send.cpp
++++ b/res_send.cpp
+@@ -104,6 +104,7 @@
+ 
+ #include <netdutils/Slice.h>
+ #include <netdutils/Stopwatch.h>
++#include "DnsFilter.h"
+ #include "DnsTlsDispatcher.h"
+ #include "DnsTlsTransport.h"
+ #include "Experiments.h"
+@@ -125,6 +126,9 @@ using android::base::ErrnoError;
+ using android::base::Result;
+ using android::base::unique_fd;
+ using android::net::CacheStatus;
++using android::net::DnsFilter;
++using android::net::dnsFilterNxdomain;
++using android::net::DnsFilterVerdict;
+ using android::net::DnsQueryEvent;
+ using android::net::DnsTlsDispatcher;
+ using android::net::DnsTlsServer;
+@@ -459,8 +463,9 @@ static bool isErrorOrNoDataAnswer(int rcode, span<uint8_t> ans) {
+     return reinterpret_cast<const HEADER*>(ans.data())->ancount == 0;
+ }
+ 
+-int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int* rcode,
+-              uint32_t flags, std::chrono::milliseconds sleepTimeMs) {
++static int res_nsend_unfiltered(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans,
++                                int* rcode, uint32_t flags,
++                                std::chrono::milliseconds sleepTimeMs) {
+     LOG(DEBUG) << __func__;
+ 
+     // Should not happen
+@@ -743,6 +748,33 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
+     return -terrno;
+ }
+ 
++// The DNS filter sits here because every lookup passes: getaddrinfo(), gethostbyname() and
++// android_res_nsend(), whether the answer then comes from the cache, Private DNS or plain DNS.
++// Blocked names get NXDOMAIN rather than 0.0.0.0, which Linux connects to the local host.
++int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int* rcode,
++              uint32_t flags, std::chrono::milliseconds sleepTimeMs) {
++    const auto answerBlocked = [&]() -> int {
++        const ssize_t len = dnsFilterNxdomain(msg, ans);
++        if (len < 0) {
++            errno = EINVAL;
++            return -EINVAL;
++        }
++        *rcode = ns_r_nxdomain;
++        return len;
++    };
++
++    DnsFilter& filter = DnsFilter::getInstance();
++    const DnsFilterVerdict verdict = filter.checkQuery(statp->uid, msg);
++    if (verdict == DnsFilterVerdict::kBlocked) return answerBlocked();
++
++    const int len = res_nsend_unfiltered(statp, msg, ans, rcode, flags, sleepTimeMs);
++    if (len <= 0 || verdict == DnsFilterVerdict::kAllowed) return len;
++
++    // A tracker behind a first-party name (CNAME cloaking) shows only in the answer.
++    const span<const uint8_t> answer = ans.first(std::min<size_t>(len, ans.size()));
++    return filter.isAnswerBlocked(statp->uid, msg, answer) ? answerBlocked() : len;
++}
++
+ static struct timespec get_timeout(ResState* statp, const res_params* params, const int addrIndex) {
+     int msec;
+     msec = params->base_timeout_msec << addrIndex;
+-- 
+2.43.0
+
