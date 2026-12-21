@@ -678,7 +678,7 @@ Settings › Security & privacy › Exploit protection gets three timeouts, each
 - **Differs from GrapheneOS:** `NfcAutoOffSetting` carries `@hide`. Without it, a `@SystemApi` class counts as public API in our base and the API check fails. `KnownSystemPackage.NFC` is added by 0130.
 - **Compared with GrapheneOS's current branch:** `WifiAutoOff` and `BluetoothAutoOff` are identical; the NFC change is the same apart from one import its test needs here.
 
-- **The two NFC defaults reach only phones without a saved value.** On the test phone (build 69), `nfc_on` was never saved, so the update turns NFC off until it is switched on by hand. Secure NFC is saved as off, so there the new default changes nothing: turn on "Require device unlock for NFC" once by hand.
+- **The two NFC defaults reach only phones without a saved value.** On the test phone (build 69), `nfc_on` was never saved, so the update turns NFC off until it is switched on by hand. Secure NFC is saved as off, so there the new default changes nothing: turn on "Require device unlock" once by hand.
 
 **Proof to run on the phone** (set the timeouts from the unrooted adb shell: root may not touch protected settings):
 
