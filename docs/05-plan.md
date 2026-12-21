@@ -100,7 +100,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 - Auto-reboot after a set time locked (`404b6c1cae`, `system/core` `64779a076`, Settings `b6d2fa09d48`, sepolicy `f508ea338`, `8cb8bfaea`). **Done (build 67)**, see [C1](#c1-auto-reboot-2026-12-19-build-67) below.
 - PIN scrambling for the lock screen and the SIM PIN (`957ee14fb2`, `ae1517bff4`, Settings `a45240409bf`, `579ff846998`, `9c006fa892b`).
 - Wi-Fi, Bluetooth and NFC auto-off (`1923dafdd9`, `58580772bb`, Nfc `13451ce30`, `072e904b9`). **Ported, waiting for a build**, see [C3](#c3-wi-fi-bluetooth-and-nfc-auto-off-2026-12-21-next-build) below.
-- NFC off and secure NFC on by default (Nfc `44399951a`, `b5a7627ba`). Not ported: on a phone where NFC was never switched by hand, the first turns it off with the update.
+- NFC off and secure NFC on by default (Nfc `44399951a`, `b5a7627ba`). **Ported, waiting for a build**, with [C3](#c3-wi-fi-bluetooth-and-nfc-auto-off-2026-12-21-next-build).
 - Lock screen camera toggle (`4ce4118bc1`, `a2738a7f8c`); Quick Settings tiles that need an unlock (`ec4e25a587`, `c918191d61`).
 - **Network permission** (`ead3c0cd36`, `83205bcc3a`, `c159462f7b`, libcore `b3fd0834199`, Connectivity `7bcec5f503`, `8a26e9c360`, `80cf200e43`, frameworks/av `95d9e77c3e`, Permission UI). The infrastructure for special runtime permissions is already in our port. Kernel side: phase 9 list C, the "paranoid" socket check.
 - **Sensors permission** (`b1fc9e346d`, `814d776c8b`, frameworks/native `3a6057f01f`, `8dfa123c2a`, `24ef4ca9e7`, `ee5bdc0ea8`, `0aaefdd08d`).
@@ -671,18 +671,22 @@ Settings › Security & privacy › Exploit protection gets three timeouts, each
 | `frameworks_base` 0129 | GrapheneOS `58580772bb`, conflicts resolved | `BluetoothAutoOff` in `system_server`; connected Bluetooth LE devices count as connections |
 | `frameworks_base` 0130 | GrapheneOS `4b57b11190`, adapted | the NFC setting, and read access to it for the NFC app |
 | `packages_modules_Nfc` 0002 | GrapheneOS `2967332f5a` | the timer itself, inside the NFC app |
+| `packages_modules_Nfc` 0003, 0004 | GrapheneOS `44399951a`, `b5a7627ba` | NFC off by default; secure NFC (cards work only with the phone unlocked) on by default |
 | `packages_apps_Settings` 0024-0027 | GrapheneOS `e6d4b4a606b`, `593be0a4c94`, `e325f5c106e`, `9bc2f0a55b` | the three entries |
 
 - **Newer commits than the survey's.** The survey listed a placeholder NFC setting (`a94053c06d`) that only the Settings app may read. With it, the NFC app would throw a `SecurityException` on its first read. GrapheneOS's current branch gives the NFC app read access and a small class the NFC module may use, so those versions were ported.
 - **Differs from GrapheneOS:** `NfcAutoOffSetting` carries `@hide`. Without it, a `@SystemApi` class counts as public API in our base and the API check fails. `KnownSystemPackage.NFC` is added by 0130.
 - **Compared with GrapheneOS's current branch:** `WifiAutoOff` and `BluetoothAutoOff` are identical; the NFC change is the same apart from one import its test needs here.
 
+- **The two NFC defaults reach only phones without a saved value.** On the test phone (build 69), `nfc_on` was never saved, so the update turns NFC off until it is switched on by hand. Secure NFC is saved as off, so there the new default changes nothing: turn on "Require device unlock for NFC" once by hand.
+
 **Proof to run on the phone** (set the timeouts from the unrooted adb shell: root may not touch protected settings):
 
 1. NFC: `settings put global nfc_off_timeout 15000`, NFC on, no tag: off after 15 s (`Turning off NFC after timeout` in logcat). A tag held for longer keeps it on. No `SecurityException` from `com.android.nfc`.
 2. Bluetooth: `bluetooth_off_timeout`: off after 15 s without a device; stays on with one connected.
 3. Wi-Fi: `wifi_off_timeout`, **with adb over USB**: it stays on while connected, and turns off 15 s after its network is forgotten or out of range.
-4. All three at "Never" (0): nothing turns off. The three entries show in Settings and store what is picked.
+4. After the update: NFC is off. Switched on by hand, it stays on across a reboot. Defaults in the APK: `enable_nfc_default` false, `secure_nfc_default` true.
+5. All three at "Never" (0): nothing turns off. The three entries show in Settings and store what is picked.
 
 ## Banking
 
