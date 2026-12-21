@@ -103,6 +103,12 @@ Run by the agent, after the owner approves the build:
 - Don't run other heavy jobs during analysis (another project's CI, large adb pushes).
 - Claude Code stops idle background shells when memory gets low, and `build.sh`'s watchdog lives in that shell. The `claude` alias sets `CLAUDE_CODE_DISABLE_BG_SHELL_PRESSURE_REAP=1`, so only the build's own guards end a build. If a build container is ever left running without its `build.sh`, stop it: it has no memory guard.
 
+## DNS filter
+
+- After a sync that moves `packages/modules/DnsResolver`, check that `res_nsend()` is still the one function every lookup passes; the filter wraps it ([11-dns-filter.md](11-dns-filter.md)).
+- Raise `versionCode` in `apps/DnsFilter/AndroidManifest.xml` in every build that changes the app, as for [AppSetup](10-appsetup.md#version-code).
+- The table format has two implementations, `DnsFilterCore.cpp` and `DnsFilterTable.java`. A change needs both and a new magic; CI checks that they agree.
+
 ## uBlock Origin for Titanium, and its list
 
 - **The list** updates itself: the Blocklist workflow (`.github/workflows/lists.yml`) merges `lists/sources.txt` daily onto the `lists` branch. When a run fails, check its summary table: a source that died shows its error, and a list that shrank under 70% is refused (the last good one stays up). Fix or replace the source in `sources.txt`, noting why next to it.

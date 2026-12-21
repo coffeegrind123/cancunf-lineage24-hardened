@@ -165,3 +165,11 @@ Every external source used so far, grouped by topic.
 - [android_build_soong](https://github.com/PixelOS-AOSP/android_build_soong): LineageOS soong plus small tweaks.
 - [android_frameworks_base](https://github.com/PixelOS-AOSP/android_frameworks_base/tree/seventeen): `PlayIntegritySpoofService` and `PixelPropsUtils` (phase 4 source).
 - [android_vendor_custom pixel.mk](https://github.com/PixelOS-AOSP/android_vendor_custom/blob/seventeen/config/pixel.mk) and [the Pixel repos on GitLab](https://gitlab.com/PixelOS-AOSP) (phase 10).
+
+## DNS filter
+
+Surveyed for [docs/11-dns-filter.md](docs/11-dns-filter.md); no code was taken from them.
+
+- iodéOS and /e/OS Advanced Privacy: both hook `getaddrinfo()` in the DNS resolver and ask a separate process about each name. `gethostbyname()` and `android_res_nsend()` bypass them, which is why ours checks in `res_nsend()`.
+- DivestOS: a large `/system/etc/hosts`, with patches that make the resolver's hosts lookup fast.
+- DNS66, RethinkDNS, NetGuard, TrackerControl, AdAway, personalDNSfilter: these need the VPN slot or root.

@@ -693,6 +693,7 @@ LineageOS already had its own lock screen PIN scrambling: a toggle in `LineageSe
    - GrapheneOS's fixes of upstream bugs (the rest of list A): **done (build 55)**.
    - List B, one item per build: bionic thread layout (build 57), bionic libc internals (build 58), no `brk`/`sbrk` (build 59), kernel mitigations set at boot (build 60), no `execmem` for the zygotes (build 61), package and install policy (build 62), users and lock screen (build 63), privacy defaults (build 64), dialog and caller checks (build 65, one commit held), ART JIT off and no `system_server_startup` domain (B5b, build 66): **done**. Next: B9's held `9ccf5708b`.
    - List C, one feature per build: auto-reboot (C1, build 67), PIN scrambling (C2, build 68): **done**. Next: the Wi-Fi, Bluetooth and NFC auto-off timers.
+   - Our own addition, the system-wide DNS filter: **written 2026-12-21**, waiting for a build ([11-dns-filter.md](11-dns-filter.md)).
 4. **Integrity support** in the framework.
 5. **Calls and SMS end to end** once a SIM is available.
 6. **On-device coding agent with system access.** Details in the section below.
