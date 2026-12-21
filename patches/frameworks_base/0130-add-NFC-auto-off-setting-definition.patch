@@ -1,0 +1,149 @@
+From 5380ab90a30cddd7612b99efa8073582f4503ba0 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Tue, 1 Dec 2026 13:06:10 +0000
+Subject: [PATCH 130/130] add NFC auto-off setting definition
+
+Includes KnownSystemPackage.NFC, which lets the NFC app read the
+protected setting.
+
+Change-Id: I95c14ebaefcdb0e51c4decb5dd9f1ce5468e2d56
+---
+ core/api/module-lib-current.txt               |  9 +++++
+ core/java/android/ext/KnownSystemPackage.java |  3 ++
+ .../java/android/ext/KnownSystemPackages.java |  4 ++
+ .../ext/settings/NfcAutoOffSetting.java       | 37 +++++++++++++++++++
+ core/java/android/provider/Settings.java      |  4 ++
+ 5 files changed, 57 insertions(+)
+ create mode 100644 core/java/android/ext/settings/NfcAutoOffSetting.java
+
+diff --git a/core/api/module-lib-current.txt b/core/api/module-lib-current.txt
+index af94bbb136..518d375c79 100644
+--- a/core/api/module-lib-current.txt
++++ b/core/api/module-lib-current.txt
+@@ -164,6 +164,15 @@ package android.ext {
+ 
+ }
+ 
++package android.ext.settings {
++
++  public class NfcAutoOffSetting {
++    method public static int getValue(@NonNull android.content.Context);
++    method public static void registerObserver(@NonNull android.content.Context, @NonNull android.os.Handler, @NonNull Runnable);
++  }
++
++}
++
+ package android.hardware.usb {
+ 
+   @RestrictedForEnvironment(environments=android.annotation.RestrictedForEnvironment.ENVIRONMENT_SDK_RUNTIME, from=android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE) public class UsbManager {
+diff --git a/core/java/android/ext/KnownSystemPackage.java b/core/java/android/ext/KnownSystemPackage.java
+index bb88a92eda..109d4a3743 100644
+--- a/core/java/android/ext/KnownSystemPackage.java
++++ b/core/java/android/ext/KnownSystemPackage.java
+@@ -13,6 +13,8 @@ public interface KnownSystemPackage {
+     int SHELL = 1;
+     int SYSTEM_UI = 2;
+     int SETUP_WIZARD = 3;
++    /** @hide */
++    int NFC = 4;
+ 
+     /** @hide */
+     @IntDef(value = {
+@@ -20,6 +22,7 @@ public interface KnownSystemPackage {
+             SHELL,
+             SYSTEM_UI,
+             SETUP_WIZARD,
++            NFC,
+     })
+     @Retention(RetentionPolicy.SOURCE)
+     @interface Enum {}
+diff --git a/core/java/android/ext/KnownSystemPackages.java b/core/java/android/ext/KnownSystemPackages.java
+index 839f04c077..75d9405fda 100644
+--- a/core/java/android/ext/KnownSystemPackages.java
++++ b/core/java/android/ext/KnownSystemPackages.java
+@@ -24,6 +24,8 @@ public final class KnownSystemPackages {
+     @NonNull public final String contactsProvider;
+     @NonNull public final String launcher;
+     @NonNull public final String mediaProvider;
++    /** @hide */
++    @NonNull public final String nfc;
+     @NonNull public final String permissionController;
+     @NonNull public final String settings;
+     @NonNull public final String setupWizard;
+@@ -35,6 +37,7 @@ public final class KnownSystemPackages {
+         contactsProvider = "com.android.providers.contacts";
+         launcher = "com.android.launcher3";
+         mediaProvider = "com.android.providers.media.module";
++        nfc = "com.android.nfc";
+         permissionController = "com.android.permissioncontroller";
+         settings = "com.android.settings";
+         setupWizard = "app.grapheneos.setupwizard";
+@@ -49,6 +52,7 @@ public final class KnownSystemPackages {
+             case KnownSystemPackage.SHELL -> shell;
+             case KnownSystemPackage.SYSTEM_UI -> systemUi;
+             case KnownSystemPackage.SETUP_WIZARD -> setupWizard;
++            case KnownSystemPackage.NFC -> nfc;
+             default -> throw new IllegalArgumentException();
+         };
+     }
+diff --git a/core/java/android/ext/settings/NfcAutoOffSetting.java b/core/java/android/ext/settings/NfcAutoOffSetting.java
+new file mode 100644
+index 0000000000..1d69fc91bc
+--- /dev/null
++++ b/core/java/android/ext/settings/NfcAutoOffSetting.java
+@@ -0,0 +1,37 @@
++package android.ext.settings;
++
++import android.annotation.NonNull;
++import android.annotation.SystemApi;
++import android.content.Context;
++import android.database.ContentObserver;
++import android.os.Handler;
++import android.provider.Settings;
++
++import static android.annotation.SystemApi.Client.MODULE_LIBRARIES;
++
++/** @hide */
++@SystemApi(client = MODULE_LIBRARIES)
++public class NfcAutoOffSetting {
++
++    /** @hide */
++    public static final IntSetting SETTING = new IntSetting(
++            Setting.Scope.GLOBAL, Settings.Global.NFC_AUTO_OFF, 0 /* off by default */);
++
++    /** Time in milliseconds before an enabled NFC adapter is turned off, or 0 for never. */
++    public static int getValue(@NonNull Context ctx) {
++        return SETTING.get(ctx);
++    }
++
++    public static void registerObserver(@NonNull Context ctx, @NonNull Handler handler, @NonNull Runnable callback) {
++        ctx.getContentResolver().registerContentObserver(
++                Settings.Global.getUriFor(Settings.Global.NFC_AUTO_OFF), false,
++                new ContentObserver(handler) {
++                    @Override
++                    public void onChange(boolean selfChange) {
++                        callback.run();
++                    }
++                });
++    }
++
++    private NfcAutoOffSetting() {}
++}
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index 8922337721..d522bba165 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -14498,6 +14498,10 @@ public final class Settings {
+         @Protected(readWrite = KnownSystemPackage.SETTINGS)
+         public static final String BLUETOOTH_AUTO_OFF = "bluetooth_off_timeout";
+ 
++        /** @hide */
++        @Protected(read = KnownSystemPackage.NFC, readWrite = KnownSystemPackage.SETTINGS)
++        public static final String NFC_AUTO_OFF = "nfc_off_timeout";
++
+         // ExtSettings END
+ 
+         // NOTE: If you add new settings here, be sure to add them to
+-- 
+2.43.0
+

@@ -1,0 +1,228 @@
+From 8c3cbd7cef4464cb84a1a9a978d9c85372fc85cd Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Sun, 31 Jul 2022 11:19:33 +0300
+Subject: [PATCH 129/130] Bluetooth auto turn off
+
+Co-authored-by: Pratyush <codelab@pratyush.dev>
+Change-Id: I79bba28ab69b000c05c184bb7d02b627110f0652
+---
+ .../android/ext/settings/ExtSettings.java     |   4 +
+ core/java/android/provider/Settings.java      |   4 +
+ core/res/AndroidManifest.xml                  |   2 +
+ core/res/res/values/public-ext.xml            |   2 +
+ core/res/res/values/string_ext.xml            |   1 +
+ .../android/server/ext/BluetoothAutoOff.java  | 125 ++++++++++++++++++
+ .../android/server/ext/SystemServerExt.java   |   1 +
+ 7 files changed, 139 insertions(+)
+ create mode 100644 services/core/java/com/android/server/ext/BluetoothAutoOff.java
+
+diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
+index c89d8041f8..10986bf320 100644
+--- a/core/java/android/ext/settings/ExtSettings.java
++++ b/core/java/android/ext/settings/ExtSettings.java
+@@ -42,6 +42,10 @@ public class ExtSettings {
+     public static final IntSetting WIFI_AUTO_OFF = new IntSetting(
+             Setting.Scope.GLOBAL, Settings.Global.WIFI_AUTO_OFF, 0 /* off by default */);
+ 
++    // The amount of time in milliseconds before a disconnected Bluetooth adapter is turned off
++    public static final IntSetting BLUETOOTH_AUTO_OFF = new IntSetting(
++            Setting.Scope.GLOBAL, Settings.Global.BLUETOOTH_AUTO_OFF, 0 /* off by default */);
++
+     // AppCompatConfig specifies which hardening features are compatible/incompatible with a
+     // specific app.
+     // This setting controls whether incompatible hardening features would be disabled by default
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index 533d2165cf..8922337721 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -14494,6 +14494,10 @@ public final class Settings {
+         @Protected(readWrite = KnownSystemPackage.SETTINGS)
+         public static final String WIFI_AUTO_OFF = "wifi_off_timeout";
+ 
++        /** @hide */
++        @Protected(readWrite = KnownSystemPackage.SETTINGS)
++        public static final String BLUETOOTH_AUTO_OFF = "bluetooth_off_timeout";
++
+         // ExtSettings END
+ 
+         // NOTE: If you add new settings here, be sure to add them to
+diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
+index f25fce1833..075520d521 100644
+--- a/core/res/AndroidManifest.xml
++++ b/core/res/AndroidManifest.xml
+@@ -10666,6 +10666,8 @@
+     <!-- Attribution for Device Policy Manager service. -->
+     <attribution android:tag="DevicePolicyManagerService"
+         android:label="@string/device_policy_manager_service"/>
++    <attribution android:tag="BluetoothAutoOff"
++        android:label="@string/bluetooth_auto_off_attribution_label"/>
+ 
+     <application android:process="system"
+                  android:persistent="true"
+diff --git a/core/res/res/values/public-ext.xml b/core/res/res/values/public-ext.xml
+index c4163800b5..20a09637bd 100644
+--- a/core/res/res/values/public-ext.xml
++++ b/core/res/res/values/public-ext.xml
+@@ -39,5 +39,7 @@
+         <public name="bg_dexopt_completed_notif_title"/>
+         <!-- @hide -->
+         <public name="bg_dexopt_completed_notif_text"/>
++        <!-- @hide -->
++        <public name="bluetooth_auto_off_attribution_label"/>
+     </staging-public-group>
+ </resources>
+diff --git a/core/res/res/values/string_ext.xml b/core/res/res/values/string_ext.xml
+index 59aec901b3..37fbebaae9 100644
+--- a/core/res/res/values/string_ext.xml
++++ b/core/res/res/values/string_ext.xml
+@@ -16,4 +16,5 @@
+     <string name="bg_dexopt_completed_notif_text">App optimization has completed. Tap to restart apps that were optimized.</string>
+     <java-symbol type="string" name="bg_dexopt_completed_notif_text" />
+ 
++    <string name="bluetooth_auto_off_attribution_label">Bluetooth auto-off</string>
+ </resources>
+diff --git a/services/core/java/com/android/server/ext/BluetoothAutoOff.java b/services/core/java/com/android/server/ext/BluetoothAutoOff.java
+new file mode 100644
+index 0000000000..5be402d25a
+--- /dev/null
++++ b/services/core/java/com/android/server/ext/BluetoothAutoOff.java
+@@ -0,0 +1,125 @@
++package com.android.server.ext;
++
++import android.annotation.Nullable;
++import android.bluetooth.BluetoothAdapter;
++import android.bluetooth.BluetoothDevice;
++import android.bluetooth.BluetoothManager;
++import android.bluetooth.BluetoothProfile;
++import android.content.BroadcastReceiver;
++import android.content.Context;
++import android.content.Intent;
++import android.content.IntentFilter;
++import android.content.pm.PackageManager;
++import android.ext.settings.ExtSettings;
++import android.os.Binder;
++import android.util.Slog;
++
++import java.util.List;
++
++class BluetoothAutoOff extends DelayedConditionalAction {
++    private static final String TAG = BluetoothAutoOff.class.getSimpleName();
++
++    private final BluetoothManager manager;
++    @Nullable
++    private final BluetoothAdapter adapter;
++
++    private BluetoothAutoOff(SystemServerExt sse) {
++        super(sse, ExtSettings.BLUETOOTH_AUTO_OFF, sse.bgHandler);
++        // attribution tag is required by the BluetoothService for system_server callers
++        var context = sse.context.createAttributionContext("BluetoothAutoOff");
++        manager = context.getSystemService(BluetoothManager.class);
++        adapter = manager.getAdapter();
++    }
++
++    static void maybeInit(SystemServerExt sse) {
++        if (sse.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH, 0)) {
++            new BluetoothAutoOff(sse).init();
++        }
++    }
++
++    @Override
++    protected boolean shouldScheduleAlarm() {
++        return isAdapterOnAndDisconnected();
++    }
++
++    @Override
++    protected void alarmTriggered() {
++        if (isAdapterOnAndDisconnected()) {
++            Slog.d(TAG, "adapter.disable(true)");
++            adapter.disable(true);
++        }
++    }
++
++    @Override
++    protected void registerStateListener() {
++        IntentFilter f = new IntentFilter();
++        f.addAction(BluetoothAdapter.ACTION_STATE_CHANGED);
++        f.addAction(BluetoothAdapter.ACTION_CONNECTION_STATE_CHANGED);
++
++        sse.context.registerReceiverForAllUsers(new BroadcastReceiver() {
++            @Override
++            public void onReceive(Context broadcastContext, Intent intent) {
++                Slog.d(TAG, intent + ", extras " + intent.getExtras().deepCopy());
++                update();
++            }
++        }, f, null, handler);
++    }
++
++    private boolean isAdapterOnAndDisconnected() {
++        Slog.d(TAG, "isAdapterOnAndDisconnected");
++        if (adapter == null) {
++            Slog.d(TAG, "adapter is null");
++            return false;
++        }
++        // Suppress warnings about usage of blocking Bluetooth APIs
++        Binder.allowBlockingForCurrentThread();
++        try {
++            boolean isLeEnabled = adapter.isLeEnabled();
++            Slog.d(TAG, "isLeEnabled: " + isLeEnabled);
++            if (isLeEnabled) {
++                int connState = adapter.getConnectionState();
++                Slog.d(TAG, "leConnState: " + connState);
++                if (connState == BluetoothAdapter.STATE_DISCONNECTED) {
++                    // Bluetooth GATT Profile (Bluetooth LE) connection state is ignored
++                    // by getConnectionState()
++                    List<BluetoothDevice> connectedLeDevices;
++                    try {
++                        connectedLeDevices = manager.getConnectedDevices(BluetoothProfile.GATT);
++                    } catch (NullPointerException e) {
++                        // getConnectedDevices() throws an undocumented NullPointerException if
++                        // GattService gets racily stopped
++                        Slog.e(TAG, "", e);
++                        return false;
++                    }
++
++                    if (connectedLeDevices == null) {
++                        Slog.d(TAG, "connectedLeDevices list is null");
++                    } else {
++                        Slog.d(TAG, "connectedLeDevices list size: " + connectedLeDevices.size());
++                    }
++
++                    return connectedLeDevices == null || connectedLeDevices.isEmpty();
++                }
++            }
++
++            // isLeEnabled() currently implies isEnabled(), but check again anyway in case
++            // this changes in the future
++            boolean isEnabled = adapter.isEnabled();
++            Slog.d(TAG, "isEnabled: " + isEnabled);
++            if (isEnabled) {
++                int connState = adapter.getConnectionState();
++                Slog.d(TAG, "connState: " + connState);
++                return connState == BluetoothAdapter.STATE_DISCONNECTED;
++            }
++        } finally {
++            Binder.defaultBlockingForCurrentThread();
++        }
++
++        return false;
++    }
++
++    @Override
++    protected String getLogTag() {
++        return TAG;
++    }
++}
+diff --git a/services/core/java/com/android/server/ext/SystemServerExt.java b/services/core/java/com/android/server/ext/SystemServerExt.java
+index 011607ee01..ca36a193f3 100644
+--- a/services/core/java/com/android/server/ext/SystemServerExt.java
++++ b/services/core/java/com/android/server/ext/SystemServerExt.java
+@@ -35,5 +35,6 @@ public final class SystemServerExt {
+ 
+     void initBgThread() {
+         WifiAutoOff.maybeInit(this);
++        BluetoothAutoOff.maybeInit(this);
+     }
+ }
+-- 
+2.43.0
+

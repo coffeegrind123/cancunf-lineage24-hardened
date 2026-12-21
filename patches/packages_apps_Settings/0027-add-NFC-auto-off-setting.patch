@@ -1,0 +1,87 @@
+From 39028fed9019e5132cecb9f993cf6810f6fa6fdb Mon Sep 17 00:00:00 2001
+From: Daniel Micay <daniel.micay@grapheneos.org>
+Date: Fri, 27 Nov 2026 05:44:20 +0000
+Subject: [PATCH 27/27] add NFC auto-off setting
+
+Change-Id: Ice3960671a461880dd01354ec5fc5cb263df215a
+---
+ res/values/strings_ext.xml                    |  3 ++
+ res/xml/exploit_protection_settings.xml       |  5 +++
+ .../nfc/NfcAutoOffPrefController.java         | 37 +++++++++++++++++++
+ 3 files changed, 45 insertions(+)
+ create mode 100644 src/com/android/settings/nfc/NfcAutoOffPrefController.java
+
+diff --git a/res/values/strings_ext.xml b/res/values/strings_ext.xml
+index 8e62da4619..a2552bb8c5 100644
+--- a/res/values/strings_ext.xml
++++ b/res/values/strings_ext.xml
+@@ -72,4 +72,7 @@ This method can be particularly useful when GNSS is unavailable or unreliable, s
+ 
+     <string name="bluetooth_auto_off_title">Turn off Bluetooth automatically</string>
+     <string name="bluetooth_auto_off_footer">If there are no connected devices, Bluetooth will turn off after the selected timeout.</string>
++
++    <string name="nfc_auto_off_title">Turn off NFC automatically</string>
++    <string name="nfc_auto_off_footer">If there are no connected tags or readers, NFC will turn off after the selected timeout.</string>
+ </resources>
+diff --git a/res/xml/exploit_protection_settings.xml b/res/xml/exploit_protection_settings.xml
+index bfd7e4dc3d..c29d968f04 100644
+--- a/res/xml/exploit_protection_settings.xml
++++ b/res/xml/exploit_protection_settings.xml
+@@ -20,6 +20,11 @@
+         android:title="@string/bluetooth_auto_off_title"
+         settings:controller="com.android.settings.bluetooth.BluetoothAutoOffPrefController"/>
+ 
++    <Preference
++        android:key="nfc_auto_off"
++        android:title="@string/nfc_auto_off_title"
++        settings:controller="com.android.settings.nfc.NfcAutoOffPrefController"/>
++
+     <PreferenceCategory
+         android:key="app_exploit_protection_settings"
+         android:title="@string/app_exploit_protection_category">
+diff --git a/src/com/android/settings/nfc/NfcAutoOffPrefController.java b/src/com/android/settings/nfc/NfcAutoOffPrefController.java
+new file mode 100644
+index 0000000000..a99e06d1e2
+--- /dev/null
++++ b/src/com/android/settings/nfc/NfcAutoOffPrefController.java
+@@ -0,0 +1,37 @@
++package com.android.settings.nfc;
++
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.ext.settings.NfcAutoOffSetting;
++
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++import com.android.settings.ext.AutoOffSetting;
++import com.android.settings.ext.IntSettingPrefController;
++import com.android.settings.ext.RadioButtonPickerFragment2;
++
++public class NfcAutoOffPrefController extends IntSettingPrefController {
++
++    public NfcAutoOffPrefController(Context ctx, String key) {
++        super(ctx, key, NfcAutoOffSetting.SETTING);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        if (!mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_NFC_ANY)) {
++            return UNSUPPORTED_ON_DEVICE;
++        }
++        return super.getAvailabilityStatus();
++    }
++
++    @Override
++    public void addPrefsBeforeList(RadioButtonPickerFragment2 fragment, PreferenceScreen screen) {
++        addFooterPreference(screen, R.string.nfc_auto_off_footer);
++    }
++
++    @Override
++    protected void getEntries(Entries entries) {
++        AutoOffSetting.getEntries(entries);
++    }
++}
+-- 
+2.43.0
+

@@ -1,0 +1,757 @@
+From d73943e73e606eca2d92d769a56f9d36b821399b Mon Sep 17 00:00:00 2001
+From: Daniel Micay <daniel.micay@grapheneos.org>
+Date: Sun, 22 Nov 2026 10:47:09 -0500
+Subject: [PATCH] add NFC auto-off
+
+Keep NFC on while a tag is read or a card is emulated, and restart the
+timeout when the connection ends.
+
+Change-Id: I27ee2f6d9bad6f3e2131b010323f5d6b7b4f370f
+---
+ NfcNci/nci/jni/NativeNfcManager.cpp           |  51 ++-
+ .../android/nfc/dhimpl/NativeNfcManager.java  |   3 +
+ NfcNci/src/com/android/nfc/DeviceHost.java    |   2 +
+ NfcNci/src/com/android/nfc/NfcInjector.java   |   4 +
+ NfcNci/src/com/android/nfc/NfcService.java    | 141 ++++++++-
+ .../src/com/android/nfc/NfcServiceTest.java   | 295 ++++++++++++++++++
+ 6 files changed, 464 insertions(+), 32 deletions(-)
+
+diff --git a/NfcNci/nci/jni/NativeNfcManager.cpp b/NfcNci/nci/jni/NativeNfcManager.cpp
+index 56acff15e..eb56cf9ef 100644
+--- a/NfcNci/nci/jni/NativeNfcManager.cpp
++++ b/NfcNci/nci/jni/NativeNfcManager.cpp
+@@ -105,6 +105,7 @@ jmethodID gCachedNfcManagerNotifyRfFieldActivated;
+ jmethodID gCachedNfcManagerNotifyRfFieldDeactivated;
+ jmethodID gCachedNfcManagerNotifyEeUpdated;
+ jmethodID gCachedNfcManagerNotifyTagDiscovered;
++static jmethodID sNotifyTagConnectionChanged;
+ jmethodID gCachedNfcManagerNotifyHwErrorReported;
+ jmethodID gCachedNfcManagerNotifyPollingLoopFrame;
+ jmethodID gCachedNfcManagerNotifyWlcStopped;
+@@ -312,6 +313,21 @@ static void handleRfDiscoveryEvent(tNFC_RESULT_DEVT* discoveredDevice) {
+   natTag.selectFirstTag();
+ }
+ 
++static void notifyRfConnectionChanged(jmethodID callback, bool connected) {
++  auto* nat = getNative(nullptr, nullptr);
++  if (!nat) {
++    LOG(ERROR) << __func__ << ": cached nat is null";
++    return;
++  }
++  JNIEnv* env = nullptr;
++  ScopedAttach attach(nat->vm, &env);
++  if (!env) {
++    LOG(ERROR) << __func__ << ": jni env is null";
++    return;
++  }
++  env->CallVoidMethod(nat->manager, callback, connected);
++}
++
+ /*******************************************************************************
+ **
+ ** Function:        nfaConnectionCallback
+@@ -508,6 +524,7 @@ static void nfaConnectionCallback(uint8_t connEvent,
+       gActivated = true;
+ 
+       if (notListen) {
++        notifyRfConnectionChanged(sNotifyTagConnectionChanged, true);
+         updateNfcID0Param(
+             eventData->activated.activate_ntf.rf_tech_param.param.pb.nfcid0);
+         NfcTag::getInstance().setActivationState();
+@@ -547,23 +564,12 @@ static void nfaConnectionCallback(uint8_t connEvent,
+         // listen mode then it is likely for an SE transaction.
+         // Send the RF Event.
+         sSeRfActive = true;
+-        struct nfc_jni_native_data* nat = getNative(NULL, NULL);
+-        if (!nat) {
+-          LOG(ERROR) << StringPrintf("%s: cached nat is null", __func__);
+-          return;
+-        }
+-        JNIEnv* e = NULL;
+-        ScopedAttach attach(nat->vm, &e);
+-        if (e == NULL) {
+-          LOG(ERROR) << __func__ << ": jni env is null";
+-          return;
+-        }
+-        e->CallVoidMethod(nat->manager,
+-                          android::gCachedNfcManagerNotifyEeListenActivated,
+-                          JNI_TRUE);
++        notifyRfConnectionChanged(gCachedNfcManagerNotifyEeListenActivated, true);
+       }
+     } break;
+     case NFA_DEACTIVATED_EVT:  // NFC link/protocol deactivated
++      // Tag discovery/loss notifications can be suppressed during RF interface reselection.
++      notifyRfConnectionChanged(sNotifyTagConnectionChanged, false);
+       LOG(DEBUG) << StringPrintf(
+           "%s: NFA_DEACTIVATED_EVT   Type=%u, gIsTagDeactivating=%d, "
+           "gIsSelectingRfInterface=%d",
+@@ -594,20 +600,7 @@ static void nfaConnectionCallback(uint8_t connEvent,
+           (eventData->deactivated.type == NFA_DEACTIVATE_TYPE_DISCOVERY)) {
+         if (sSeRfActive) {
+           sSeRfActive = false;
+-          struct nfc_jni_native_data* nat = getNative(NULL, NULL);
+-          if (!nat) {
+-            LOG(ERROR) << StringPrintf("%s: cached nat is null", __func__);
+-            return;
+-          }
+-          JNIEnv* e = NULL;
+-          ScopedAttach attach(nat->vm, &e);
+-          if (e == NULL) {
+-            LOG(ERROR) << __func__ << ": jni env is null";
+-            return;
+-          }
+-          e->CallVoidMethod(nat->manager,
+-                            android::gCachedNfcManagerNotifyEeListenActivated,
+-                            JNI_FALSE);
++          notifyRfConnectionChanged(gCachedNfcManagerNotifyEeListenActivated, false);
+         }
+       }
+ 
+@@ -845,6 +838,8 @@ static jboolean nfcManager_initNativeStruc(JNIEnv* e, jobject o) {
+ 
+   gCachedNfcManagerNotifyTagDiscovered =
+       e->GetMethodID(cls.get(), "notifyTagDiscovered", "(Z)V");
++  sNotifyTagConnectionChanged =
++      e->GetMethodID(cls.get(), "notifyTagConnectionChanged", "(Z)V");
+ 
+   gCachedNfcManagerNotifyCommandTimeout =
+       e->GetMethodID(cls.get(), "notifyCommandTimeout", "()V");
+diff --git a/NfcNci/nci/src/com/android/nfc/dhimpl/NativeNfcManager.java b/NfcNci/nci/src/com/android/nfc/dhimpl/NativeNfcManager.java
+index 0ac8c1b50..6e99f0b39 100644
+--- a/NfcNci/nci/src/com/android/nfc/dhimpl/NativeNfcManager.java
++++ b/NfcNci/nci/src/com/android/nfc/dhimpl/NativeNfcManager.java
+@@ -679,6 +679,9 @@ public class NativeNfcManager implements DeviceHost {
+     private void notifyTagDiscovered(boolean discovered) {
+         mListener.onTagRfDiscovered(discovered);
+     }
++    private void notifyTagConnectionChanged(boolean connected) {
++        mListener.onTagConnectionChanged(connected);
++    }
+     private void notifyVendorSpecificEvent(int event, int dataLen, byte[] pData) {
+         if (pData.length < NCI_HEADER_MIN_LEN || dataLen != pData.length) {
+             Log.e(TAG, "notifyVendorSpecificEvent: Invalid data");
+diff --git a/NfcNci/src/com/android/nfc/DeviceHost.java b/NfcNci/src/com/android/nfc/DeviceHost.java
+index b31f9cd42..a1694b7fc 100644
+--- a/NfcNci/src/com/android/nfc/DeviceHost.java
++++ b/NfcNci/src/com/android/nfc/DeviceHost.java
+@@ -57,6 +57,8 @@ public interface DeviceHost {
+ 
+         public void onTagRfDiscovered(boolean discovered);
+ 
++        public void onTagConnectionChanged(boolean connected);
++
+         public void onVendorSpecificEvent(int gid, int oid, byte[] payload);
+ 
+         public void onObserveModeStateChanged(boolean enable);
+diff --git a/NfcNci/src/com/android/nfc/NfcInjector.java b/NfcNci/src/com/android/nfc/NfcInjector.java
+index a99bdda1d..6392b323f 100644
+--- a/NfcNci/src/com/android/nfc/NfcInjector.java
++++ b/NfcNci/src/com/android/nfc/NfcInjector.java
+@@ -295,6 +295,10 @@ public class NfcInjector {
+                 mContext.getContentResolver(), Constants.SETTINGS_SATELLITE_MODE_ENABLED, 0) == 1;
+     }
+ 
++    int getAutoOffTimeoutMillis() {
++        return android.ext.settings.NfcAutoOffSetting.getValue(mContext);
++    }
++
+     public static boolean isPrivileged(int callingUid) {
+         // Check for root uid to help invoking privileged APIs from rooted shell only.
+         return callingUid == Process.SYSTEM_UID || callingUid == Process.NFC_UID
+diff --git a/NfcNci/src/com/android/nfc/NfcService.java b/NfcNci/src/com/android/nfc/NfcService.java
+index ebf6724e1..43df6f94f 100644
+--- a/NfcNci/src/com/android/nfc/NfcService.java
++++ b/NfcNci/src/com/android/nfc/NfcService.java
+@@ -280,6 +280,7 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+     static final int TASK_BOOT = 3;
+     static final int TASK_ENABLE_ALWAYS_ON = 4;
+     static final int TASK_DISABLE_ALWAYS_ON = 5;
++    static final int TASK_AUTO_OFF = 6;
+ 
+     // SE selected types
+     public static final int SE_SELECTED_AID = 0x01;
+@@ -565,6 +566,17 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+     private VibrationEffect mVibrationEffect;
+     private ISecureElementService mSEService;
+     private final AlarmManager mAlarmManager;
++    private final AlarmManager.OnAlarmListener mAutoOffAlarm = this::onAutoOffAlarm;
++    @GuardedBy("this") private long mAutoOffDeadline; // 0 when no alarm is scheduled
++    private volatile int mAutoOffTimeoutMillis;
++    private static final int CONNECTION_TAG = 1;
++    private static final int CONNECTION_HOST_CARD = 1 << 1;
++    private static final int CONNECTION_SECURE_ELEMENT = 1 << 2;
++    private static final int ALL_CONNECTIONS =
++            CONNECTION_TAG | CONNECTION_HOST_CARD | CONNECTION_SECURE_ELEMENT;
++    @GuardedBy("mDiscoveryLock") private int mActiveConnections;
++    // Elapsed realtime of the last disconnect, or -1 while a connection is active.
++    private volatile long mIdleSince;
+ 
+     private ScreenStateHelper mScreenStateHelper;
+     private ForegroundUtils mForegroundUtils;
+@@ -611,7 +623,7 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+         }
+     };
+ 
+-    private Object mDiscoveryLock = new Object();
++    private final Object mDiscoveryLock = new Object();
+     private final Object mObjectMapLock = new Object();
+     private final Object mRoutingWatchDogLock = new Object();
+ 
+@@ -654,6 +666,7 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+      */
+     @Override
+     public void onHostCardEmulationActivated(int technology) {
++        updateConnection(CONNECTION_HOST_CARD, true);
+         mCardEmulationActivated = true;
+         try {
+             if (mNfcOemExtensionCallback != null) {
+@@ -696,6 +709,7 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+ 
+     @Override
+     public void onHostCardEmulationDeactivated(int technology) {
++        updateConnection(CONNECTION_HOST_CARD, false);
+         mCardEmulationActivated = false;
+         try {
+             if (mNfcOemExtensionCallback != null) {
+@@ -957,6 +971,7 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+ 
+     @Override
+     public void onEeListenActivated(boolean isActivated) {
++        updateConnection(CONNECTION_SECURE_ELEMENT, isActivated);
+         mEeListenActivated = isActivated;
+         mCardEmulationManager.onEeListenActivated(isActivated);
+         try {
+@@ -970,6 +985,7 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+ 
+     @Override
+     public void onRfDiscoveryEvent(boolean isDiscoveryStarted) {
++        if (!isDiscoveryStarted) updateConnection(ALL_CONNECTIONS, false);
+         synchronized (mDiscoveryLock) {
+             mRfDiscoveryStarted = isDiscoveryStarted;
+         }
+@@ -1088,6 +1104,11 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+         });
+     }
+ 
++    @Override
++    public void onTagConnectionChanged(boolean connected) {
++        updateConnection(CONNECTION_TAG, connected);
++    }
++
+     final class ReaderModeParams {
+         public int flags;
+         public IAppCallback callback;
+@@ -1103,14 +1124,115 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+         public int uid;
+     }
+ 
++    private void updateConnection(int mask, boolean connected) {
++        // Native callbacks must not wait for the service lock while it is waiting on the stack.
++        synchronized (mDiscoveryLock) {
++            int state = mState.get();
++            if (connected && state != NfcAdapter.STATE_ON && state != NfcAdapter.STATE_TURNING_ON) {
++                return;
++            }
++            boolean wasIdle = mActiveConnections == 0;
++            if (connected) {
++                mActiveConnections |= mask;
++            } else {
++                mActiveConnections &= ~mask;
++            }
++            boolean idle = mActiveConnections == 0;
++            if (idle == wasIdle) return;
++            mIdleSince = idle ? mNfcInjector.getElapsedSinceBootMillis() : -1;
++        }
++        if (mAutoOffTimeoutMillis > 0) mHandler.post(this::updateAutoOffAlarm);
++    }
++
+     void saveNfcOnSetting(boolean on) {
+         synchronized (NfcService.this) {
++            // An off/on request can overtake a queued timeout before the adapter changes state.
++            if (on && mAutoOffTimeoutMillis > 0 && mIdleSince >= 0 && !getNfcOnSetting()) {
++                scheduleAutoOffAlarm();
++            }
+             mPrefsEditor.putBoolean(PREF_NFC_ON, on);
+             mPrefsEditor.apply();
+             mBackupManager.dataChanged();
+         }
+     }
+ 
++    private synchronized void updateAutoOffAlarm() {
++        int timeout = 0;
++        if (mState.get() == NfcAdapter.STATE_ON) {
++            int setting = mNfcInjector.getAutoOffTimeoutMillis();
++            if (setting > 0 && !isNfcUserChangeRestricted()) timeout = setting;
++        }
++        boolean timeoutChanged = timeout != mAutoOffTimeoutMillis;
++        // Publish the timeout before sampling usage so a concurrent callback can post an update.
++        mAutoOffTimeoutMillis = timeout;
++        long idleSince = mIdleSince;
++        long deadline = 0;
++        if (timeout > 0 && idleSince >= 0) {
++            // A whole tap can occur before the handler or an already queued alarm gets to run.
++            deadline = timeoutChanged
++                    ? mNfcInjector.getElapsedSinceBootMillis() + timeout
++                    : Math.max(mAutoOffDeadline, idleSince + timeout);
++        }
++        if (deadline != mAutoOffDeadline) setAutoOffAlarm(deadline);
++    }
++
++    @GuardedBy("this")
++    private void scheduleAutoOffAlarm() {
++        setAutoOffAlarm(mNfcInjector.getElapsedSinceBootMillis() + mAutoOffTimeoutMillis);
++    }
++
++    @GuardedBy("this")
++    private void setAutoOffAlarm(long deadline) {
++        mAutoOffDeadline = deadline;
++        if (deadline == 0) {
++            mAlarmManager.cancel(mAutoOffAlarm);
++        } else {
++            mAlarmManager.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, deadline,
++                    "NfcAutoOff", mAutoOffAlarm, mHandler);
++        }
++    }
++
++    private void onAutoOffAlarm() {
++        // AlarmManager releases its wake lock when this callback returns. Keep the device
++        // awake until the adapter task queue has processed the timeout.
++        var wakeLock = mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nfc:AutoOff");
++        wakeLock.acquire(INIT_WATCHDOG_MS + ROUTING_WATCHDOG_MS);
++        new EnableDisableTask() {
++            @Override
++            protected Boolean doInBackground(Integer... params) {
++                try {
++                    return super.doInBackground(params);
++                } finally {
++                    wakeLock.release();
++                }
++            }
++        }.execute(TASK_AUTO_OFF);
++    }
++
++    private synchronized boolean isAutoOffDue() {
++        // A toggle or setting change may overtake an already delivered alarm.
++        updateAutoOffAlarm();
++        return mAutoOffDeadline != 0
++                && mNfcInjector.getElapsedSinceBootMillis() >= mAutoOffDeadline;
++    }
++
++    private boolean commitAutoOff() {
++        boolean allowed = allowOemDisable(); // May call back into the service.
++        synchronized (this) {
++            if (!isAutoOffDue()) return false;
++            if (!allowed) {
++                scheduleAutoOffAlarm();
++                return false;
++            }
++            saveNfcOnSetting(false);
++            if (android.nfc.Flags.nfcStateChangeSecurityLogEventEnabled()) {
++                SecurityLog.writeEvent(SecurityLog.TAG_NFC_DISABLED);
++            }
++            Log.i(TAG, "Turning off NFC after timeout");
++            return true;
++        }
++    }
++
+     boolean getNfcOnSetting() {
+         synchronized (NfcService.this) {
+             return mPrefs.getBoolean(PREF_NFC_ON, mDeviceConfigFacade.getNfcDefaultState());
+@@ -1453,6 +1575,8 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+                 Arrays.asList(mContext.getResources().getStringArray(
+                         R.array.tag_intent_blocked_app_list)));
+ 
++        android.ext.settings.NfcAutoOffSetting.registerObserver(mContext, mHandler, this::updateAutoOffAlarm);
++
+         Uri uri = Settings.Global.getUriFor(Constants.SETTINGS_SATELLITE_MODE_ENABLED);
+         if (uri == null) {
+             Log.e(TAG, "NfcService(constructor): satellite mode key does not exist in Settings");
+@@ -1487,6 +1611,7 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+                 new BroadcastReceiver() {
+                     @Override
+                     public void onReceive(Context context, Intent intent) {
++                        updateAutoOffAlarm();
+                         if (mIsNfcUserRestricted == isNfcUserRestricted()) {
+                             return;
+                         }
+@@ -1873,12 +1998,18 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+                         result = false;
+                     }
+                     break;
++                case TASK_AUTO_OFF:
+                 case TASK_DISABLE:
+-                    if (allowOemDisable()) {
++                    if (action == TASK_AUTO_OFF && !isAutoOffDue()) {
++                        result = false;
++                        break;
++                    }
++                    result = action == TASK_AUTO_OFF ? commitAutoOff() : allowOemDisable();
++                    // Report completion even when the OEM vetoes the request.
++                    action = TASK_DISABLE;
++                    if (result) {
+                         onOemPreExecute();
+                         result = disableInternal();
+-                    } else {
+-                        result = false;
+                     }
+                     break;
+                 case TASK_BOOT:
+@@ -2270,7 +2401,9 @@ public class NfcService implements DeviceHostListener, ForegroundUtils.Callback
+                 return;
+             }
+             mState.set(newState);
++            if (newState == NfcAdapter.STATE_OFF) updateConnection(ALL_CONNECTIONS, false);
+             synchronized (NfcService.this) {
++                updateAutoOffAlarm();
+                 if (android.nfc.Flags.nfcEventListener() && mCardEmulationManager != null) {
+                     mCardEmulationManager.onNfcStateChanged(newState);
+                 }
+diff --git a/NfcNci/tests/unit/src/com/android/nfc/NfcServiceTest.java b/NfcNci/tests/unit/src/com/android/nfc/NfcServiceTest.java
+index 9fffa7c03..2ae8c14b0 100644
+--- a/NfcNci/tests/unit/src/com/android/nfc/NfcServiceTest.java
++++ b/NfcNci/tests/unit/src/com/android/nfc/NfcServiceTest.java
+@@ -41,6 +41,7 @@ import static org.mockito.ArgumentMatchers.any;
+ import static org.mockito.ArgumentMatchers.anyBoolean;
+ import static org.mockito.ArgumentMatchers.anyFloat;
+ import static org.mockito.ArgumentMatchers.anyInt;
++import static org.mockito.ArgumentMatchers.anyLong;
+ import static org.mockito.ArgumentMatchers.anyString;
+ import static org.mockito.ArgumentMatchers.argThat;
+ import static org.mockito.ArgumentMatchers.eq;
+@@ -121,11 +122,13 @@ import android.platform.test.annotations.EnableFlags;
+ import android.platform.test.flag.junit.CheckFlagsRule;
+ import android.platform.test.flag.junit.DeviceFlagsValueProvider;
+ import android.platform.test.flag.junit.SetFlagsRule;
++import android.provider.Settings;
+ import android.se.omapi.ISecureElementService;
+ import android.sysprop.NfcProperties;
+ import android.view.Display;
+ 
+ import androidx.test.ext.junit.runners.AndroidJUnit4;
++import androidx.test.platform.app.InstrumentationRegistry;
+ 
+ import com.android.dx.mockito.inline.extended.ExtendedMockito;
+ import com.android.nfc.cardemulation.CardEmulationManager;
+@@ -161,6 +164,8 @@ import java.util.HexFormat;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Optional;
++import java.util.concurrent.atomic.AtomicBoolean;
++import java.util.function.BooleanSupplier;
+ 
+ @RunWith(AndroidJUnit4.class)
+ public final class NfcServiceTest {
+@@ -368,6 +373,293 @@ public final class NfcServiceTest {
+         disableAndVerify();
+     }
+ 
++    private AlarmManager.OnAlarmListener getAutoOffAlarm(long deadline) {
++        var listener = ArgumentCaptor.forClass(AlarmManager.OnAlarmListener.class);
++        verify(mAlarmManager).setExact(eq(AlarmManager.ELAPSED_REALTIME_WAKEUP),
++                eq(deadline), eq("NfcAutoOff"), listener.capture(), any(Handler.class));
++        return listener.getValue();
++    }
++
++    private AlarmManager.OnAlarmListener enableWithAutoOff(int timeoutMillis) throws Exception {
++        when(mNfcInjector.getAutoOffTimeoutMillis()).thenReturn(timeoutMillis);
++        enableAndVerify();
++        return getAutoOffAlarm(timeoutMillis);
++    }
++
++    private void notifyAutoOffSettingChanged() {
++        var observer = ArgumentCaptor.forClass(ContentObserver.class);
++        verify(mContentResolver).registerContentObserver(
++                eq(Settings.Global.getUriFor(Settings.Global.NFC_AUTO_OFF)), eq(false),
++                observer.capture());
++        observer.getValue().onChange(false);
++    }
++
++    @Test
++    public void testAutoOffAcrossUsers() throws Exception {
++        when(mNfcInjector.getAutoOffTimeoutMillis()).thenReturn(15_000);
++        BroadcastReceiver receiver = mGlobalReceiver.getValue();
++        receiver.onReceive(mApplication,
++                new Intent(Intent.ACTION_USER_SWITCHED).putExtra(Intent.EXTRA_USER_HANDLE, 10));
++        assertEquals(10, mNfcService.getUserId());
++        enableAndVerify();
++        var alarm = getAutoOffAlarm(15_000);
++        clearInvocations(mAlarmManager);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(10_000L);
++        receiver.onReceive(mApplication,
++                new Intent(Intent.ACTION_USER_SWITCHED).putExtra(Intent.EXTRA_USER_HANDLE, 11));
++        assertEquals(11, mNfcService.getUserId());
++        verify(mAlarmManager, never()).cancel(alarm);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(15_000L);
++        when(mDeviceHost.deinitialize()).thenReturn(true);
++        alarm.onAlarm();
++        mLooper.dispatchAll();
++        verify(mPreferencesEditor).putBoolean(PREF_NFC_ON, false);
++        verify(mDeviceHost).deinitialize();
++        assertEquals(NfcAdapter.STATE_OFF, mNfcService.mState.get());
++    }
++
++    @Test
++    public void testLateAutoOffAfterReenable() throws Exception {
++        var alarm = enableWithAutoOff(15_000);
++        mNfcService.onHostCardEmulationActivated(1);
++        // The controller shuts down without reporting the end of the session.
++        disableAndVerify();
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(14_000L);
++        enableAndVerify();
++        getAutoOffAlarm(29_000);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(15_000L);
++        alarm.onAlarm();
++        mLooper.dispatchAll();
++        verify(mPreferencesEditor, never()).putBoolean(PREF_NFC_ON, false);
++        verify(mDeviceHost, never()).deinitialize();
++    }
++
++    @Test
++    public void testAutoOffAfterTagDisconnects() throws Exception {
++        var alarm = enableWithAutoOff(15_000);
++        mNfcService.onTagConnectionChanged(true);
++        mLooper.dispatchAll();
++        verify(mAlarmManager).cancel(alarm);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(20_000L);
++        alarm.onAlarm();
++        mLooper.dispatchAll();
++        verify(mDeviceHost, never()).deinitialize();
++
++        mNfcService.onTagConnectionChanged(false);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(22_000L);
++        mLooper.dispatchAll();
++        getAutoOffAlarm(35_000);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(34_000L);
++        // Discovery without a selected tag does not start a connection.
++        mNfcService.onTagRfDiscovered(true);
++        mNfcService.onTagRfDiscovered(false);
++        mLooper.dispatchAll();
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(35_000L);
++        when(mDeviceHost.deinitialize()).thenReturn(true);
++        alarm.onAlarm();
++        mLooper.dispatchAll();
++        verify(mPreferencesEditor).putBoolean(PREF_NFC_ON, false);
++        verify(mDeviceHost).deinitialize();
++    }
++
++    @Test
++    public void testAutoOffAfterLastReaderDisconnects() throws Exception {
++        enableAndVerify();
++        mNfcService.onEeListenActivated(true);
++        when(mNfcInjector.getAutoOffTimeoutMillis()).thenReturn(15_000);
++        notifyAutoOffSettingChanged();
++        mNfcService.onHostCardEmulationActivated(1);
++        mNfcService.onHostCardEmulationDeactivated(1);
++        mLooper.dispatchAll();
++        verifyNoMoreInteractions(mAlarmManager);
++
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(15_000L);
++        mNfcService.onEeListenActivated(false);
++        mLooper.dispatchAll();
++        getAutoOffAlarm(30_000);
++    }
++
++    @Test
++    public void testTapDuringAutoOffOemCallback() throws Exception {
++        var alarm = enableWithAutoOff(15_000);
++        registerOemDisableCallback(() -> {
++            mNfcService.onHostCardEmulationActivated(1);
++            mNfcService.onHostCardEmulationDeactivated(1);
++            return true;
++        });
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(15_000L);
++        alarm.onAlarm();
++        mLooper.dispatchAll();
++        getAutoOffAlarm(30_000);
++        verify(mPreferencesEditor, never()).putBoolean(PREF_NFC_ON, false);
++        verify(mDeviceHost, never()).deinitialize();
++    }
++
++    @Test
++    public void testManualOffOnWhileAutoOffIsQueued() throws Exception {
++        var alarm = enableWithAutoOff(15_000);
++        // Let preference writes take effect before their adapter tasks execute.
++        doAnswer(call -> {
++            boolean on = call.getArgument(1);
++            when(mPreferences.getBoolean(eq(PREF_NFC_ON), anyBoolean())).thenReturn(on);
++            return mPreferencesEditor;
++        }).when(mPreferencesEditor).putBoolean(eq(PREF_NFC_ON), anyBoolean());
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(15_000L);
++        alarm.onAlarm();
++        mNfcService.mNfcAdapter.disable(true, PKG_NAME);
++        mNfcService.mNfcAdapter.enable(PKG_NAME);
++        mLooper.dispatchAll();
++        verify(mPreferencesEditor).putBoolean(PREF_NFC_ON, false);
++        verify(mDeviceHost).deinitialize();
++        assertEquals(NfcAdapter.STATE_ON, mNfcService.mState.get());
++    }
++
++    @Test
++    public void testTemporaryDisableDoesNotPersistAutoOff() throws Exception {
++        var alarm = enableWithAutoOff(15_000);
++        mNfcService.mNfcAdapter.disable(false, PKG_NAME);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(15_000L);
++        alarm.onAlarm();
++        mLooper.dispatchAll();
++        verify(mDeviceHost).deinitialize();
++        verify(mPreferencesEditor, never()).putBoolean(PREF_NFC_ON, false);
++        assertEquals(NfcAdapter.STATE_OFF, mNfcService.mState.get());
++    }
++
++    @Test
++    public void testAutoOffSettingChangedWhileEnabled() throws Exception {
++        when(mNfcInjector.getAutoOffTimeoutMillis()).thenReturn(0);
++        enableAndVerify();
++        verifyNoMoreInteractions(mAlarmManager);
++        when(mNfcInjector.getAutoOffTimeoutMillis()).thenReturn(30_000);
++        notifyAutoOffSettingChanged();
++        var alarm = getAutoOffAlarm(30_000);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(25_000L);
++        notifyAutoOffSettingChanged(); // The timeout is unchanged.
++        verifyNoMoreInteractions(mAlarmManager);
++
++        when(mNfcInjector.getAutoOffTimeoutMillis()).thenReturn(0);
++        notifyAutoOffSettingChanged();
++        verify(mAlarmManager).cancel(alarm);
++    }
++
++    private INfcOemExtensionCallback registerOemDisableCallback(BooleanSupplier allowDisable)
++            throws Exception {
++        var callback = mock(INfcOemExtensionCallback.class);
++        when(callback.asBinder()).thenReturn(mock(IBinder.class));
++        mNfcService.mNfcAdapter.registerOemExtensionCallback(callback);
++        doAnswer(call -> {
++            ResultReceiver receiver = call.getArgument(0);
++            receiver.send(allowDisable.getAsBoolean() ? 1 : 0, null);
++            return null;
++        }).when(callback).onDisable(any());
++        return callback;
++    }
++
++    @Test
++    public void testManualDisableVetoKeepsAutoOffDeadline() throws Exception {
++        var alarm = enableWithAutoOff(15_000);
++        var callback = registerOemDisableCallback(() -> false);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(10_000L);
++        when(mPreferences.getBoolean(eq(PREF_NFC_ON), anyBoolean())).thenReturn(false);
++        mNfcService.mNfcAdapter.disable(true, PKG_NAME);
++        mLooper.dispatchAll();
++        verify(mPreferencesEditor).putBoolean(PREF_NFC_ON, false);
++        assertEquals(NfcAdapter.STATE_ON, mNfcService.mState.get());
++        verifyNoMoreInteractions(mAlarmManager);
++
++        mNfcService.mNfcAdapter.unregisterOemExtensionCallback(callback);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(15_000L);
++        alarm.onAlarm();
++        mLooper.dispatchAll();
++        verify(mDeviceHost).deinitialize();
++        assertEquals(NfcAdapter.STATE_OFF, mNfcService.mState.get());
++    }
++
++    @Test
++    public void testAutoOffRetriesAfterOemVeto() throws Exception {
++        var alarm = enableWithAutoOff(15_000);
++        var allowDisable = new AtomicBoolean(false);
++        var callback = registerOemDisableCallback(allowDisable::get);
++        var wakeLock = mock(PowerManager.WakeLock.class);
++        when(mPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Nfc:AutoOff"))
++                .thenReturn(wakeLock);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(15_000L);
++        alarm.onAlarm();
++        verify(wakeLock).acquire(anyLong());
++        mLooper.dispatchAll();
++        InOrder order = inOrder(callback, wakeLock);
++        order.verify(callback).onDisable(any());
++        order.verify(wakeLock).release();
++        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
++        verify(callback, never()).onDisableStarted();
++        verify(callback).onDisableFinished(NfcOemExtension.STATUS_UNKNOWN_ERROR);
++        verify(mPreferencesEditor, never()).putBoolean(PREF_NFC_ON, false);
++        verify(mDeviceHost, never()).deinitialize();
++
++        allowDisable.set(true);
++        when(mDeviceHost.deinitialize()).thenReturn(true);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(30_000L);
++        getAutoOffAlarm(30_000).onAlarm();
++        mLooper.dispatchAll();
++        verify(mPreferencesEditor).putBoolean(PREF_NFC_ON, false);
++        verify(mDeviceHost).deinitialize();
++        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
++        order.verify(callback).onDisable(any());
++        order.verify(callback).onDisableStarted();
++        order.verify(callback).onDisableFinished(NfcOemExtension.STATUS_OK);
++    }
++
++    @Test
++    public void testAutoOffSettingChangedWhileAlarmIsQueued() throws Exception {
++        var alarm = enableWithAutoOff(15_000);
++        var callback = registerOemDisableCallback(() -> true);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(15_000L);
++        alarm.onAlarm();
++        // The worker runs before the setting observer is notified.
++        when(mNfcInjector.getAutoOffTimeoutMillis()).thenReturn(30_000);
++        mLooper.dispatchAll();
++        getAutoOffAlarm(45_000);
++        verify(mPreferencesEditor, never()).putBoolean(PREF_NFC_ON, false);
++        verify(mDeviceHost, never()).deinitialize();
++        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
++        verify(callback, never()).onDisable(any());
++        verify(callback, never()).onDisableFinished(anyInt());
++    }
++
++    @Test
++    public void testAutoOffDisabledDuringOemCallback() throws Exception {
++        var alarm = enableWithAutoOff(15_000);
++        var callback = registerOemDisableCallback(() -> {
++            when(mNfcInjector.getAutoOffTimeoutMillis()).thenReturn(0);
++            return true;
++        });
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(15_000L);
++        alarm.onAlarm();
++        mLooper.dispatchAll();
++        verify(callback).onDisable(any());
++        verify(mPreferencesEditor, never()).putBoolean(PREF_NFC_ON, false);
++        verify(mDeviceHost, never()).deinitialize();
++    }
++
++    @Test
++    public void testAutoOffResumesAfterRestrictionLifted() throws Exception {
++        var alarm = enableWithAutoOff(15_000);
++        when(mNfcInjector.getElapsedSinceBootMillis()).thenReturn(15_000L);
++        when(mUserRestrictions.getBoolean(UserManager.DISALLOW_CHANGE_NEAR_FIELD_COMMUNICATION_RADIO))
++                .thenReturn(true);
++        alarm.onAlarm();
++        mLooper.dispatchAll();
++        verify(mPreferencesEditor, never()).putBoolean(PREF_NFC_ON, false);
++        verify(mDeviceHost, never()).deinitialize();
++
++        when(mUserRestrictions.getBoolean(UserManager.DISALLOW_CHANGE_NEAR_FIELD_COMMUNICATION_RADIO))
++                .thenReturn(false);
++        mBroadcastReceiverArgumentCaptor.getValue().onReceive(mApplication,
++                new Intent(UserManager.ACTION_USER_RESTRICTIONS_CHANGED));
++        getAutoOffAlarm(30_000);
++    }
++
+     @Test
+     public void testEnable_clearsObjectMaps() throws Exception {
+         // Add mock objects to object maps
+@@ -476,6 +768,8 @@ public final class NfcServiceTest {
+     @Test
+     public void testBootupWithNfcOn() throws Exception {
+         when(mPreferences.getBoolean(eq(PREF_NFC_ON), anyBoolean())).thenReturn(true);
++        when(mDeviceHost.initialize()).thenReturn(true);
++        when(mNfcInjector.getAutoOffTimeoutMillis()).thenReturn(15_000);
+         mNfcService = new NfcService(mApplication, mNfcInjector);
+         mLooper.dispatchAll();
+         verify(mNfcInjector).makeDeviceHost(mDeviceHostListener.capture());
+@@ -483,6 +777,7 @@ public final class NfcServiceTest {
+                 mGlobalReceiver.capture(),
+                 argThat(intent -> intent.hasAction(Intent.ACTION_SCREEN_ON)), any(), any());
+         verify(mDeviceHost).initialize();
++        getAutoOffAlarm(15_000);
+     }
+ 
+     @Test
+-- 
+2.43.0
+

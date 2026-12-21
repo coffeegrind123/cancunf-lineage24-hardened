@@ -1,0 +1,89 @@
+From b180ef0b5cf70020f44e3bc2202961a7bde05f97 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Wed, 24 May 2023 15:01:04 +0300
+Subject: [PATCH 26/27] add Bluetooth auto-off setting
+
+Change-Id: Iac736ca7f03ff41ee197d1f6eaf5d3797df17135
+---
+ res/values/strings_ext.xml                    |  3 ++
+ res/xml/exploit_protection_settings.xml       |  5 +++
+ .../BluetoothAutoOffPrefController.java       | 39 +++++++++++++++++++
+ 3 files changed, 47 insertions(+)
+ create mode 100644 src/com/android/settings/bluetooth/BluetoothAutoOffPrefController.java
+
+diff --git a/res/values/strings_ext.xml b/res/values/strings_ext.xml
+index b8fd740671..8e62da4619 100644
+--- a/res/values/strings_ext.xml
++++ b/res/values/strings_ext.xml
+@@ -69,4 +69,7 @@ This method can be particularly useful when GNSS is unavailable or unreliable, s
+ 
+     <string name="wifi_auto_off_title">Turn off Wi-Fi automatically</string>
+     <string name="wifi_auto_off_footer">If Wi-Fi is disconnected, it will be turned off after the selected timeout.</string>
++
++    <string name="bluetooth_auto_off_title">Turn off Bluetooth automatically</string>
++    <string name="bluetooth_auto_off_footer">If there are no connected devices, Bluetooth will turn off after the selected timeout.</string>
+ </resources>
+diff --git a/res/xml/exploit_protection_settings.xml b/res/xml/exploit_protection_settings.xml
+index b5f3a0e1dd..bfd7e4dc3d 100644
+--- a/res/xml/exploit_protection_settings.xml
++++ b/res/xml/exploit_protection_settings.xml
+@@ -15,6 +15,11 @@
+         android:title="@string/wifi_auto_off_title"
+         settings:controller="com.android.settings.wifi.WifiAutoOffPrefController"/>
+ 
++    <Preference
++        android:key="bluetooth_auto_off"
++        android:title="@string/bluetooth_auto_off_title"
++        settings:controller="com.android.settings.bluetooth.BluetoothAutoOffPrefController"/>
++
+     <PreferenceCategory
+         android:key="app_exploit_protection_settings"
+         android:title="@string/app_exploit_protection_category">
+diff --git a/src/com/android/settings/bluetooth/BluetoothAutoOffPrefController.java b/src/com/android/settings/bluetooth/BluetoothAutoOffPrefController.java
+new file mode 100644
+index 0000000000..1479195180
+--- /dev/null
++++ b/src/com/android/settings/bluetooth/BluetoothAutoOffPrefController.java
+@@ -0,0 +1,39 @@
++package com.android.settings.bluetooth;
++
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.ext.settings.ExtSettings;
++
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++import com.android.settings.ext.AutoOffSetting;
++import com.android.settings.ext.IntSettingPrefController;
++import com.android.settings.ext.RadioButtonPickerFragment2;
++
++public class BluetoothAutoOffPrefController extends IntSettingPrefController {
++
++    public BluetoothAutoOffPrefController(Context ctx, String key) {
++        super(ctx, key, ExtSettings.BLUETOOTH_AUTO_OFF);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        int r = super.getAvailabilityStatus();
++        if (r == AVAILABLE) {
++            return mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_BLUETOOTH) ?
++                    AVAILABLE : UNSUPPORTED_ON_DEVICE;
++        }
++        return r;
++    }
++
++    @Override
++    public void addPrefsBeforeList(RadioButtonPickerFragment2 fragment, PreferenceScreen screen) {
++        addFooterPreference(screen, R.string.bluetooth_auto_off_footer);
++    }
++
++    @Override
++    protected void getEntries(Entries entries) {
++        AutoOffSetting.getEntries(entries);
++    }
++}
+-- 
+2.43.0
+

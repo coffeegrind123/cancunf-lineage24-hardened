@@ -1,0 +1,89 @@
+From 77c9d3ed40c77f59e169f129fe70580f00249231 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Thu, 25 May 2023 16:25:33 +0300
+Subject: [PATCH 25/27] add Wi-Fi auto-off setting
+
+Change-Id: I81f1074705e06b0ec849e2de882f09a11b03fe96
+---
+ res/values/strings_ext.xml                    |  3 ++
+ res/xml/exploit_protection_settings.xml       |  5 +++
+ .../wifi/WifiAutoOffPrefController.java       | 39 +++++++++++++++++++
+ 3 files changed, 47 insertions(+)
+ create mode 100644 src/com/android/settings/wifi/WifiAutoOffPrefController.java
+
+diff --git a/res/values/strings_ext.xml b/res/values/strings_ext.xml
+index 4f2ee731cd..b8fd740671 100644
+--- a/res/values/strings_ext.xml
++++ b/res/values/strings_ext.xml
+@@ -66,4 +66,7 @@ This method can be particularly useful when GNSS is unavailable or unreliable, s
+     <string name="scramble_pin_title">Scramble PIN input layout</string>
+ 
+     <string name="auto_off_never">Never</string>
++
++    <string name="wifi_auto_off_title">Turn off Wi-Fi automatically</string>
++    <string name="wifi_auto_off_footer">If Wi-Fi is disconnected, it will be turned off after the selected timeout.</string>
+ </resources>
+diff --git a/res/xml/exploit_protection_settings.xml b/res/xml/exploit_protection_settings.xml
+index faaf3b5918..b5f3a0e1dd 100644
+--- a/res/xml/exploit_protection_settings.xml
++++ b/res/xml/exploit_protection_settings.xml
+@@ -10,6 +10,11 @@
+         android:title="@string/auto_reboot_title"
+         settings:controller="com.android.settings.security.AutoRebootPrefController" />
+ 
++    <Preference
++        android:key="wifi_auto_off"
++        android:title="@string/wifi_auto_off_title"
++        settings:controller="com.android.settings.wifi.WifiAutoOffPrefController"/>
++
+     <PreferenceCategory
+         android:key="app_exploit_protection_settings"
+         android:title="@string/app_exploit_protection_category">
+diff --git a/src/com/android/settings/wifi/WifiAutoOffPrefController.java b/src/com/android/settings/wifi/WifiAutoOffPrefController.java
+new file mode 100644
+index 0000000000..b8ec16bd69
+--- /dev/null
++++ b/src/com/android/settings/wifi/WifiAutoOffPrefController.java
+@@ -0,0 +1,39 @@
++package com.android.settings.wifi;
++
++import android.content.Context;
++import android.content.pm.PackageManager;
++import android.ext.settings.ExtSettings;
++
++import androidx.preference.PreferenceScreen;
++
++import com.android.settings.R;
++import com.android.settings.ext.AutoOffSetting;
++import com.android.settings.ext.IntSettingPrefController;
++import com.android.settings.ext.RadioButtonPickerFragment2;
++
++public class WifiAutoOffPrefController extends IntSettingPrefController {
++
++    public WifiAutoOffPrefController(Context ctx, String key) {
++        super(ctx, key, ExtSettings.WIFI_AUTO_OFF);
++    }
++
++    @Override
++    public int getAvailabilityStatus() {
++        int r = super.getAvailabilityStatus();
++        if (r == AVAILABLE) {
++            return mContext.getPackageManager().hasSystemFeature(PackageManager.FEATURE_WIFI) ?
++                    AVAILABLE : UNSUPPORTED_ON_DEVICE;
++        }
++        return r;
++    }
++
++    @Override
++    public void addPrefsBeforeList(RadioButtonPickerFragment2 fragment, PreferenceScreen screen) {
++        addFooterPreference(screen, R.string.wifi_auto_off_footer);
++    }
++
++    @Override
++    protected void getEntries(Entries entries) {
++        AutoOffSetting.getEntries(entries);
++    }
++}
+-- 
+2.43.0
+
