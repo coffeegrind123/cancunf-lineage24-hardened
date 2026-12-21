@@ -47,7 +47,12 @@ core() {
 
 files() {
     extract packages_modules_DnsResolver 'DnsFilter*'
-    clang++ "${CXXFLAGS[@]}" -Wthread-safety -I "$RESOLVER" -I "$HERE/stubs" \
+    # Only libc++, which Android uses, annotates std::mutex for the lock
+    # analysis; Ubuntu's gtest and libbase need libstdc++ to run.
+    clang++ -std=c++20 -stdlib=libc++ -D_LIBCPP_ENABLE_THREAD_SAFETY_ANNOTATIONS -fsyntax-only \
+        -Wall -Wextra -Werror -Wthread-safety -I "$RESOLVER" -I "$HERE/stubs" \
+        -isystem /usr/include/android "$RESOLVER/DnsFilter.cpp"
+    clang++ "${CXXFLAGS[@]}" -I "$RESOLVER" -I "$HERE/stubs" \
         -isystem /usr/include/android \
         "$RESOLVER"/DnsFilter{,Core}.cpp "$HERE/files_test.cpp" -o "$W/files_test" \
         -L/usr/lib/x86_64-linux-gnu/android -Wl,-rpath,/usr/lib/x86_64-linux-gnu/android \
