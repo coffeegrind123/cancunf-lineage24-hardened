@@ -29,8 +29,9 @@ https://raw.githubusercontent.com/Spam404/lists/master/main-blacklist.txt
 # Was mitchellkrogza/Phishing.Database ALL-phishing-links.txt: the project
 # moved, the links file is gone, and a DNS-style list can use domains only.
 # Its domain list includes bit.ly, gravatar.com and nflxvideo.net, hence
-# top-guard (merge.py).
-https://raw.githubusercontent.com/Phishing-Database/Phishing.Database/master/phishing-domains-ACTIVE.txt auto top-guard
+# top-guard (merge.py). The repo split the file into 10 MB parts on
+# 2026-12-21; phish.co.za is the project's own download host for whole files.
+https://phish.co.za/latest/phishing-domains-ACTIVE.txt auto top-guard
 https://dblw.oisd.nl/basic/
 https://gitlab.com/quidsup/notrack-blocklists/raw/master/notrack-malware.txt
 https://raw.githubusercontent.com/matomo-org/referrer-spam-list/master/spammers.txt
