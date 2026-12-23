@@ -5,6 +5,7 @@ import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 import zipfile
 from unittest import mock
@@ -65,6 +66,45 @@ class Parse(unittest.TestCase):
         self.assertEqual(st["skipped_invalid"], 1)
 
 
+def infoblox_zip(files):
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w") as z:
+        for name, text in files.items():
+            z.writestr(f"threat-intelligence-main/indicators/{name}", text)
+    return buf.getvalue()
+
+
+class Infoblox(unittest.TestCase):
+    HEAD = "type,indicator,classification,detected_date\n"
+
+    def day(self, ago):
+        return time.strftime("%Y%m%d", time.gmtime(time.time() - ago * 86400))
+
+    def test_rows_and_file_age(self):
+        st = stats()
+        b, a = M.parse_infoblox(infoblox_zip({
+            f"csv/actor_{self.day(30)}.csv": self.HEAD
+                + "domain,bad.example.com,malicious,2026-01-01\n"
+                + "domain,defanged[.]example.net,new_actor,2026-01-01\n"
+                + "domain,charity.example.org,legitimate,2026-01-01\n"
+                + "domain,ns.example.org,nameserver,2026-01-01\n"
+                + "ip,192.0.2.1,malicious,2026-01-01\n",
+            f"csv/recent_{self.day(5)}_iocs.csv": self.HEAD + "domain,two.example.com,phishing,\n",
+            f"csv/old_{self.day(3 * 365)}_iocs.csv": self.HEAD + "domain,old.example.com,malicious,\n",
+            "csv/relief_legitimate_iocs.csv": self.HEAD + "domain,relief.example.com,malicious,\n",
+            f"misp/actor_{self.day(30)}.json": "{}",
+        }), st)
+        self.assertEqual(b, {"bad.example.com", "defanged.example.net", "two.example.com"})
+        self.assertEqual(a, set())
+        self.assertEqual((st["skipped_rule"], st["skipped_old_files"]), (3, 1))
+
+    def test_unknown_format_is_an_error(self):
+        with self.assertRaises(ValueError):
+            M.parse_infoblox(b"<html>not a zip</html>", stats())
+        with self.assertRaises(ValueError):
+            M.parse_infoblox(infoblox_zip({f"csv/x_{self.day(1)}.csv": "a,b\n1,2\n"}), stats())
+
+
 def tranco_zip(names):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
@@ -84,8 +124,9 @@ class Merge(unittest.TestCase):
             os.makedirs(cache)
             for i, text in enumerate(files, 1):
                 if text is not None:
-                    with open(os.path.join(cache, f"{i:02d}"), "w") as fh:
-                        fh.write(text)
+                    data = text if isinstance(text, bytes) else text.encode()
+                    with open(os.path.join(cache, f"{i:02d}"), "wb") as fh:
+                        fh.write(data)
             with open(os.path.join(cache, "tranco.zip"), "wb") as fh:
                 fh.write(tranco_zip(list(top) + [f"filler{i}.example" for i in range(M.TOP_GUARD_N)]))
             argv = ["merge.py", os.path.join(d, "out"), "--cache", cache]
@@ -145,6 +186,18 @@ class Merge(unittest.TestCase):
         self.assertEqual(self.rules(lines), ["||phish.example.net^", "||phish.pages.example.com^",
                                              "||popular2.example.com^"])
         self.assertEqual(report["sources"][0]["dropped_top_sites"], 2)
+
+    def test_infoblox_credit_in_list(self):
+        day = time.strftime("%Y%m%d")
+        body = infoblox_zip({f"csv/a_{day}.csv": Infoblox.HEAD
+                             + "domain,bad.example.com,malicious,\ndomain,top.example.com,malicious,\n"})
+        code, lines, _ = self.run_merge(["https://a.test/1 infoblox-zip top-guard"], [body],
+                                        top=["top.example.com"])
+        self.assertEqual(code, 0)
+        self.assertEqual(self.rules(lines), ["||bad.example.com^"])
+        self.assertIn(M.INFOBLOX_CREDIT, lines)
+        code, lines, _ = self.run_merge(["https://a.test/1"], ["||x.example.com^"])
+        self.assertNotIn(M.INFOBLOX_CREDIT, lines)
 
     def test_shrink_guard_refuses(self):
         code, lines, report = self.run_merge(["https://a.test/1"], ["||x.example.com^"], previous=10)

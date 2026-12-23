@@ -27,6 +27,7 @@ popular tracker domains are what they block on purpose.
 Standard library only; it runs in CI (.github/workflows/lists.yml).
 """
 import argparse
+import csv
 import io
 import json
 import os
@@ -57,6 +58,17 @@ HOST_IPS = {"0.0.0.0", "127.0.0.1", "::", "::1", "0", "255.255.255.255", "fe80::
 NOT_DOMAINS = {"localhost", "localhost.localdomain", "local", "broadcasthost", "ip6-localhost",
                "ip6-loopback", "ip6-localnet", "ip6-mcastprefix", "ip6-allnodes", "ip6-allrouters",
                "ip6-allhosts", "0.0.0.0"}
+
+# Infoblox's reports stay in its repository for good, but abandoned malicious
+# domains get registered again by others: only reports this recent count.
+INFOBLOX_MAX_AGE = 2 * 365 * 86400
+INFOBLOX_FILE = re.compile(r"/indicators/csv/[^/]*_(\d{8})(?:_iocs)?\.csv$")
+# Labels that don't mean "block this". Every other label does: new reports
+# often use a new actor's name as the label.
+INFOBLOX_HARMLESS = {"legitimate", "parked", "unavailable", "suspended", "nameserver", "other",
+                     "propaganda"}
+INFOBLOX_CREDIT = ("! Includes data from Infoblox Threat Intel, CC BY 4.0, filtered:"
+                   " https://github.com/infobloxopen/threat-intelligence")
 LABEL = re.compile(r"^[a-z0-9_]([a-z0-9_-]{0,61}[a-z0-9_])?$")
 IPV4 = re.compile(r"^\d{1,3}(\.\d{1,3}){3}$")
 ABP = re.compile(r"^(@@)?\|\|([^/^$|]+)(\^)?\|?(\$(.*))?$")
@@ -134,7 +146,42 @@ def parse_metamask(text, stats):
     return block, allow
 
 
-PARSERS = {"auto": parse_auto, "metamask-json": parse_metamask}
+def parse_infoblox(data, stats):
+    """The repository zip: one CSV per report (type,indicator,classification,
+    detected_date), dated in its file name (vane_viper_20250912.csv)."""
+    oldest = time.strftime("%Y%m%d", time.gmtime(time.time() - INFOBLOX_MAX_AGE))
+    block = set()
+    try:
+        z = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as e:
+        raise ValueError(str(e)) from e
+    stats["skipped_old_files"] = 0
+    with z:
+        for name in z.namelist():
+            m = INFOBLOX_FILE.search(name)
+            if not m:
+                continue
+            if m.group(1) < oldest:
+                stats["skipped_old_files"] += 1
+                continue
+            rows = csv.DictReader(io.StringIO(z.read(name).decode("utf-8-sig", "replace")))
+            if not {"type", "indicator", "classification"} <= set(rows.fieldnames or ()):
+                raise ValueError(f"{name}: unexpected columns {rows.fieldnames}")
+            for row in rows:
+                if row["type"] != "domain" or row["classification"] in INFOBLOX_HARMLESS:
+                    stats["skipped_rule"] += 1
+                    continue
+                d = domain(row["indicator"].replace("[.]", "."))
+                if d is None:
+                    stats["skipped_invalid"] += 1
+                    continue
+                block.add(d)
+    return block, set()
+
+
+PARSERS = {"auto": parse_auto, "metamask-json": parse_metamask, "infoblox-zip": parse_infoblox}
+# These parsers take the raw bytes; the others take decoded text.
+BINARY_PARSERS = {"infoblox-zip"}
 
 
 def read_sources():
@@ -180,7 +227,7 @@ def fetch(url):
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
             with urllib.request.urlopen(req, timeout=FETCH_TIMEOUT) as r:
-                return r.read().decode("utf-8", "replace"), None
+                return r.read(), None
         except Exception as e:  # noqa: BLE001 -- every failure is reported, none is fatal here
             err = f"{type(e).__name__}: {e}"
             time.sleep(2 * (attempt + 1))
@@ -220,19 +267,20 @@ def main():
                  "skipped_wildcard": 0, "skipped_invalid": 0}
         if args.cache:
             path = os.path.join(args.cache, f"{i:02d}")
-            text, err = (None, "not cached")
+            data, err = (None, "not cached")
             if os.path.exists(path):
-                with open(path, encoding="utf-8", errors="replace") as fh:
-                    text, err = fh.read(), None
+                with open(path, "rb") as fh:
+                    data, err = fh.read(), None
         else:
-            text, err = fetch(url)
-        if text is None:
+            data, err = fetch(url)
+        if data is None:
             stats["error"] = err
             report["sources"].append(stats)
             print(f"FAIL {url}: {err}", file=sys.stderr)
             continue
         try:
-            b, a = PARSERS[fmt](text, stats)
+            body = data if fmt in BINARY_PARSERS else data.decode("utf-8", "replace")
+            b, a = PARSERS[fmt](body, stats)
         except ValueError as e:
             stats["error"] = f"parse: {e}"
             report["sources"].append(stats)
@@ -245,7 +293,7 @@ def main():
             stats["dropped_sample"] = sorted(dropped)[:20]
         stats["block"], stats["allow"] = len(b), len(a)
         if not b and not a:
-            stats["error"] = f"no entries ({len(text)} bytes read)"
+            stats["error"] = f"no entries ({len(data)} bytes read)"
             print(f"FAIL {url}: no entries", file=sys.stderr)
         report["sources"].append(stats)
         block |= b
@@ -281,6 +329,8 @@ def main():
         f"! {len(blocked)} blocked domains (each with its subdomains) from {len(sources)} sources;"
         f" {len(report['failed'])} failed this run",
     ]
+    if any(fmt == "infoblox-zip" for _, fmt, _ in sources):
+        head.append(INFOBLOX_CREDIT)
     with open(os.path.join(args.out, LIST_NAME), "w") as fh:
         fh.write("\n".join(head) + "\n")
         for d in exceptions:

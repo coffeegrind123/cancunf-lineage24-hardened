@@ -1,7 +1,7 @@
 # Sources of the merged blocklist (lists/merge.py). One URL per line, then an
 # optional parser: auto (default: hosts, plain domains, *.wildcard domains and
-# ||domain^ rules, one per line) or metamask-json, then options (top-guard:
-# drop the Tranco top sites from this source). Lines starting with # are
+# ||domain^ rules, one per line), metamask-json or infoblox-zip, then options
+# (top-guard: drop the Tranco top sites from this source). Lines starting with # are
 # comments. The set is the owner's AdGuard set (2026-12-20); changes from it
 # are noted next to the line.
 
@@ -38,8 +38,13 @@ https://raw.githubusercontent.com/matomo-org/referrer-spam-list/master/spammers.
 https://hostfiles.frogeye.fr/firstparty-trackers-hosts.txt
 # Was src/hosts.txt (404): the list is now the blacklist in config.json.
 https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json metamask-json
-https://osint.digitalside.it/Threat-Intel/lists/latestdomains.txt
+# osint.digitalside.it/Threat-Intel/lists/latestdomains.txt dropped 2026-12-23:
+# its server had not answered since 2026-12-20 at least.
 https://raw.githubusercontent.com/stamparm/blackbook/master/blackbook.txt
 https://raw.githubusercontent.com/PolishFiltersTeam/KADhosts/master/KADhosts.txt
 https://raw.githubusercontent.com/AdAway/adaway.github.io/master/hosts.txt
 https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext
+# Added 2026-12-23, the one MISP default feed that fits (README.md, "MISP
+# feeds"). DNS research by Infoblox, CC BY 4.0. Read from its CSV files, which
+# hold ten times the domains of its MISP events.
+https://codeload.github.com/infobloxopen/threat-intelligence/zip/refs/heads/main infoblox-zip top-guard

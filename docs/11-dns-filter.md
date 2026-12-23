@@ -61,5 +61,5 @@ The sepolicy `neverallow` was checked against build 69's compiled policy: only `
 3. "Update lists now", then a listed name fails and an unlisted one works, from an app, for all three APIs, with Private DNS off and on.
 4. An exempt app, an allowed name and a blocked name of one's own; a CNAME case.
 5. The settings and the list survive a reboot.
-6. Lookup time with the filter on and off, and netd's memory (about 7 MB expected for the list).
+6. Lookup time with the filter on and off, and netd's memory (about 9 MB expected for the list).
 7. Which apps get past it (DoH, DoT, own DNS).
