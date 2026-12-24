@@ -1,7 +1,7 @@
-From 5380ab90a30cddd7612b99efa8073582f4503ba0 Mon Sep 17 00:00:00 2001
+From 70dafc63d559ed6cb4825a86a6522c2eee46cc76 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Tue, 1 Dec 2026 13:06:10 +0000
-Subject: [PATCH 130/130] add NFC auto-off setting definition
+Subject: [PATCH] add NFC auto-off setting definition
 
 Includes KnownSystemPackage.NFC, which lets the NFC app read the
 protected setting.

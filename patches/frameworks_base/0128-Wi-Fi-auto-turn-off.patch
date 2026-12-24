@@ -1,7 +1,7 @@
-From 30fdecbc801a3e498d105efefefc4cfbb7b9d925 Mon Sep 17 00:00:00 2001
+From 1a22e17e67da2f2ebd0d33cb91c6fa35b0b3cd6c Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Sun, 31 Jul 2022 10:06:14 +0300
-Subject: [PATCH 128/130] Wi-Fi auto turn off
+Subject: [PATCH] Wi-Fi auto turn off
 
 Co-authored-by: Pratyush <codelab@pratyush.dev>
 Change-Id: I484d6824b31d38ff8abfd29489615b14385750a8

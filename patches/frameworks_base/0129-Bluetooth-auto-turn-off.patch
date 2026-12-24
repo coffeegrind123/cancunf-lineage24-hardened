@@ -1,7 +1,7 @@
-From 8c3cbd7cef4464cb84a1a9a978d9c85372fc85cd Mon Sep 17 00:00:00 2001
+From 2d208ce3f2f64f9ecc550d4cecc4385080a21be2 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Sun, 31 Jul 2022 11:19:33 +0300
-Subject: [PATCH 129/130] Bluetooth auto turn off
+Subject: [PATCH] Bluetooth auto turn off
 
 Co-authored-by: Pratyush <codelab@pratyush.dev>
 Change-Id: I79bba28ab69b000c05c184bb7d02b627110f0652

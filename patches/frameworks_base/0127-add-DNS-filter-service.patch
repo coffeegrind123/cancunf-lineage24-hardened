@@ -1,4 +1,4 @@
-From ea4e3363b721448b555c917f806cd57a6332f637 Mon Sep 17 00:00:00 2001
+From 5cb499c44e21d3fcf1ba7197b1265b47721f1974 Mon Sep 17 00:00:00 2001
 From: lineage-build <build@localhost>
 Date: Mon, 21 Dec 2026 20:17:21 +0000
 Subject: [PATCH] add DNS filter service
@@ -30,7 +30,7 @@ Change-Id: Id3f85adae162be91aa431936024e5798b810d78d
 
 diff --git a/core/java/android/ext/dnsfilter/DnsFilterConfig.aidl b/core/java/android/ext/dnsfilter/DnsFilterConfig.aidl
 new file mode 100644
-index 0000000000..85ed7b2ef6
+index 0000000000..7ed16b1a9b
 --- /dev/null
 +++ b/core/java/android/ext/dnsfilter/DnsFilterConfig.aidl
 @@ -0,0 +1,32 @@
@@ -55,7 +55,7 @@ index 0000000000..85ed7b2ef6
 +/**
 + * The user's own part of the DNS filter. Names cover their subdomains.
 + *
-+ * {@hide}
++ * @hide
 + */
 +parcelable DnsFilterConfig {
 +    boolean enabled;
@@ -68,7 +68,7 @@ index 0000000000..85ed7b2ef6
 +}
 diff --git a/core/java/android/ext/dnsfilter/DnsFilterEvent.aidl b/core/java/android/ext/dnsfilter/DnsFilterEvent.aidl
 new file mode 100644
-index 0000000000..f8b6349744
+index 0000000000..f1fa164290
 --- /dev/null
 +++ b/core/java/android/ext/dnsfilter/DnsFilterEvent.aidl
 @@ -0,0 +1,33 @@
@@ -93,7 +93,7 @@ index 0000000000..f8b6349744
 +/**
 + * A name the filter blocked for one app.
 + *
-+ * {@hide}
++ * @hide
 + */
 +parcelable DnsFilterEvent {
 +    /** The last time, in ms since the epoch. */
@@ -107,7 +107,7 @@ index 0000000000..f8b6349744
 +}
 diff --git a/core/java/android/ext/dnsfilter/DnsFilterStatus.aidl b/core/java/android/ext/dnsfilter/DnsFilterStatus.aidl
 new file mode 100644
-index 0000000000..f624879e66
+index 0000000000..3243ee2bfd
 --- /dev/null
 +++ b/core/java/android/ext/dnsfilter/DnsFilterStatus.aidl
 @@ -0,0 +1,42 @@
@@ -134,7 +134,7 @@ index 0000000000..f624879e66
 +/**
 + * What the resolver currently does, as it reports it.
 + *
-+ * {@hide}
++ * @hide
 + */
 +parcelable DnsFilterStatus {
 +    /** False when the resolver couldn't be asked; the other fields are then empty. */
@@ -395,7 +395,7 @@ index 0000000000..6f51f51537
 +}
 diff --git a/core/java/android/ext/dnsfilter/IDnsFilterManager.aidl b/core/java/android/ext/dnsfilter/IDnsFilterManager.aidl
 new file mode 100644
-index 0000000000..ed40546c41
+index 0000000000..6ee2c0b3e4
 --- /dev/null
 +++ b/core/java/android/ext/dnsfilter/IDnsFilterManager.aidl
 @@ -0,0 +1,38 @@
@@ -421,7 +421,7 @@ index 0000000000..ed40546c41
 +import android.ext.dnsfilter.DnsFilterStatus;
 +import android.os.ParcelFileDescriptor;
 +
-+/** {@hide} */
++/** @hide */
 +interface IDnsFilterManager {
 +    @EnforcePermission("MANAGE_DNS_FILTER")
 +    DnsFilterConfig getConfig();
