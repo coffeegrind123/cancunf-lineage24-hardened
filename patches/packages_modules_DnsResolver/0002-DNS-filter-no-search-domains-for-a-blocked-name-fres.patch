@@ -1,0 +1,152 @@
+From b4d6c86b99c4bd832b465939e141adec352b2f9b Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Thu, 24 Dec 2026 08:22:30 +0000
+Subject: [PATCH] DNS filter: no search domains for a blocked name, fresh
+ status
+
+A blocked name was tried again as name.<search domain>, so the DNS
+server learned it after all and the refusal took a network round trip.
+
+The dump checked for new files at most once a second, so the app could
+show the state from before the list it had just written.
+
+Change-Id: I77512c9cc07b07f083d708bcad9aa683400387af
+---
+ DnsFilter.cpp   |  7 ++++---
+ DnsFilter.h     | 14 +++++++++++++-
+ getaddrinfo.cpp |  5 ++++-
+ res_query.cpp   |  2 ++
+ res_send.cpp    |  1 +
+ 5 files changed, 24 insertions(+), 5 deletions(-)
+
+diff --git a/DnsFilter.cpp b/DnsFilter.cpp
+index f7c02af..d50aa7a 100644
+--- a/DnsFilter.cpp
++++ b/DnsFilter.cpp
+@@ -109,10 +109,10 @@ void DnsFilter::reload(Source& source) {
+     source.table = std::move(table);
+ }
+ 
+-DnsFilter::Tables DnsFilter::tables() {
++DnsFilter::Tables DnsFilter::tables(CheckFiles when) {
+     std::lock_guard guard(mMutex);
+     const auto now = steady_clock::now();
+-    if (now >= mNextCheck) {
++    if (when == CheckFiles::kNow || now >= mNextCheck) {
+         // Under the lock on purpose: the first lookups after boot wait for the tables instead of
+         // slipping past them.
+         reload(mRules);
+@@ -170,7 +170,8 @@ void DnsFilter::record(uid_t uid, const std::string& name, const std::string& cn
+ }
+ 
+ void DnsFilter::dump(netdutils::DumpWriter& dw, bool verbose) {
+-    const Tables t = tables();
++    // DnsFilterService asks right after it replaced a file.
++    const Tables t = tables(CheckFiles::kNow);
+     std::string rulesError, listError;
+     {
+         std::lock_guard guard(mMutex);
+diff --git a/DnsFilter.h b/DnsFilter.h
+index 6a09b28..3e102f8 100644
+--- a/DnsFilter.h
++++ b/DnsFilter.h
+@@ -18,6 +18,8 @@
+ 
+ #include <sys/stat.h>
+ 
++#include <errno.h>
++
+ #include <atomic>
+ #include <chrono>
+ #include <deque>
+@@ -42,6 +44,11 @@ namespace android::net {
+ // before it stays in use.
+ class DnsFilter {
+   public:
++    // errno of a lookup the filter refused. getaddrinfo() and gethostbyname() then don't try the
++    // name again with the network's search domains, which would tell the DNS server the name.
++    // Nothing else in the resolver sets this value.
++    static constexpr int kErrnoBlocked = EKEYREJECTED;
++
+     static constexpr std::string_view DUMP_KEYWORD = "dnsfilter";
+ 
+     static DnsFilter& getInstance();
+@@ -83,7 +90,12 @@ class DnsFilter {
+ 
+     DnsFilter() = default;
+ 
+-    Tables tables() EXCLUDES(mMutex);
++    enum class CheckFiles {
++        kAtInterval,  // for lookups
++        kNow,
++    };
++
++    Tables tables(CheckFiles when = CheckFiles::kAtInterval) EXCLUDES(mMutex);
+     static void reload(Source& source);
+     void record(uid_t uid, const std::string& name, const std::string& cname) EXCLUDES(mLogMutex);
+ 
+diff --git a/getaddrinfo.cpp b/getaddrinfo.cpp
+index 6738d9b..22fa978 100644
+--- a/getaddrinfo.cpp
++++ b/getaddrinfo.cpp
+@@ -58,6 +58,7 @@
+ #include <android-base/parseint.h>
+ #include <android-base/unique_fd.h>
+ 
++#include "DnsFilter.h"
+ #include "Experiments.h"
+ #include "addrlabel.h"
+ #include "netd_resolv/resolv.h"
+@@ -1706,7 +1707,8 @@ static int res_queryN_parallel(const char* name, std::span<res_target> queries,
+         event->MergeFrom(r.event);
+         ancount += r.ancount;
+         rcode = r.rcode;
+-        errno = r.qerrno;
++        // The CNAME that gets a name blocked may be in only one of the answers.
++        if (errno != android::net::DnsFilter::kErrnoBlocked) errno = r.qerrno;
+     }
+ 
+     if (ancount == 0) {
+@@ -1748,6 +1750,7 @@ static int res_searchN(const char* name, std::span<res_target> queries,
+     if (dots >= NDOTS) {
+         ret = res_querydomainN(name, NULL, queries, event, herrno);
+         if (ret > 0) return (ret);
++        if (errno == android::net::DnsFilter::kErrnoBlocked) return -1;
+         saved_herrno = *herrno;
+         tried_as_is++;
+     }
+diff --git a/res_query.cpp b/res_query.cpp
+index c893db0..db2c634 100644
+--- a/res_query.cpp
++++ b/res_query.cpp
+@@ -85,6 +85,7 @@
+ 
+ #include <android-base/logging.h>
+ 
++#include "DnsFilter.h"
+ #include "res_debug.h"
+ #include "resolv_cache.h"
+ #include "resolv_private.h"
+@@ -224,6 +225,7 @@ int res_nsearch(ResState* statp, const char* name, /* domain name */
+     if (dots >= NDOTS || trailing_dot) {
+         ret = res_nquerydomain(statp, name, NULL, cl, type, answer, herrno);
+         if (ret > 0 || trailing_dot) return ret;
++        if (errno == android::net::DnsFilter::kErrnoBlocked) return -1;
+         saved_herrno = *herrno;
+         tried_as_is++;
+     }
+diff --git a/res_send.cpp b/res_send.cpp
+index 373ec2c..324e5d4 100644
+--- a/res_send.cpp
++++ b/res_send.cpp
+@@ -760,6 +760,7 @@ int res_nsend(ResState* statp, span<const uint8_t> msg, span<uint8_t> ans, int*
+             return -EINVAL;
+         }
+         *rcode = ns_r_nxdomain;
++        errno = DnsFilter::kErrnoBlocked;
+         return len;
+     };
+ 
+-- 
+2.43.0
+

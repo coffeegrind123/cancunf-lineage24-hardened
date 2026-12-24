@@ -41,7 +41,7 @@ The app updates its lists daily on an unmetered network. Its default list is our
 
 - Apps that bring their own encrypted DNS (DoH or DoT), use fixed IP addresses, or send their own DNS packets. How many do is to be measured on the phone first; blocking known DoH servers and port 853 may follow.
 - Devices on the phone's hotspot: their lookups take another path in the resolver.
-- A blocked name is tried again as `blocked.example.<search domain>` on networks that set a search domain, as any name that doesn't exist. Seen on the phone, to be fixed (below).
+- A blocked name is tried again as `blocked.example.<search domain>` on networks that set a search domain, as any name that doesn't exist (build 70 only, see below).
 
 ## Tests
 
@@ -72,9 +72,9 @@ Build 70, 2026-12-24, with the merged list (1,103,174 names). Lookups were made 
 | Lookup time, uncached names | median 55 ms on, 70 ms off: no cost that shows over the network's own variation |
 | netd memory | 9.5 MB private with the list loaded |
 
-**Found, to fix:**
+**Found, fixed for build 71** (DnsResolver 0002, the first one not yet seen working on the phone):
 
-1. **A blocked name is tried again with the network's search domain.** The name itself is never sent, but `blocked.example.lan` is, so the DNS server still learns it, and the refusal takes a network round trip.
-2. **After the first download the app still says "no blocklist is loaded yet"** until Refresh is pressed: the resolver looks for a new file only when a name is looked up.
+1. **A blocked name was tried again with the network's search domain.** The name itself was never sent, but `blocked.example.lan` was, so the DNS server learned it anyway, and the refusal took a network round trip. `getaddrinfo` and `gethostbyname` now stop at the refusal. To check: `tcpdump` on port 53 shows nothing for a blocked name.
+2. **After the first download the app said "no blocklist is loaded yet"** until Refresh was pressed: the resolver looked for a new file once a second at most, also when asked for its state. A test covers it.
 
 **Still to check:** which apps get past the filter (DoH, DoT, their own DNS), and `gethostbyname`.
