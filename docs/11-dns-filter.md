@@ -2,7 +2,7 @@
 
 AdGuard-style blocking for every app: ads, trackers and malicious sites, by refusing to look up their names. It needs no root, and it leaves the VPN slot free for a real VPN. Apps that refuse to run with a VPN or root see neither.
 
-**Status (2026-12-21): written, not in a build yet.** CI tests everything that can be tested without the ROM ([below](#tests)). Nothing here has run on the phone.
+**Status: in build 70 (`1798072609`, 2026-12-24), off by default, proven on the phone** ([results](#on-the-phone)).
 
 ## How it works
 
@@ -41,7 +41,7 @@ The app updates its lists daily on an unmetered network. Its default list is our
 
 - Apps that bring their own encrypted DNS (DoH or DoT), use fixed IP addresses, or send their own DNS packets. How many do is to be measured on the phone first; blocking known DoH servers and port 853 may follow.
 - Devices on the phone's hotspot: their lookups take another path in the resolver.
-- After NXDOMAIN the resolver may still try `blocked.example.<search domain>` on networks that set a search domain, as it does for any name that doesn't exist.
+- A blocked name is tried again as `blocked.example.<search domain>` on networks that set a search domain, as any name that doesn't exist. Seen on the phone, to be fixed (below).
 
 ## Tests
 
@@ -54,12 +54,27 @@ The app updates its lists daily on an unmetered network. Its default list is our
 
 The sepolicy `neverallow` was checked against build 69's compiled policy: only `init` and `system_server` can write a file type with these attributes.
 
-**Still to check on the phone,** with the first build that has it:
+## On the phone
 
-1. It boots, no SELinux denials for `dns_filter`, and `privappcheck.sh` passes.
-2. Filter off: lookups work as before. On, before a list is loaded: the same.
-3. "Update lists now", then a listed name fails and an unlisted one works, from an app, for all three APIs, with Private DNS off and on.
-4. An exempt app, an allowed name and a blocked name of one's own; a CNAME case.
-5. The settings and the list survive a reboot.
-6. Lookup time with the filter on and off, and netd's memory (about 9 MB expected for the list).
-7. Which apps get past it (DoH, DoT, own DNS).
+Build 70, 2026-12-24, with the merged list (1,103,174 names). Lookups were made under the user IDs of installed apps, since the system's own, adb's included, are never filtered.
+
+| Check | Result |
+|---|---|
+| Boot | twice, no SELinux denial for `dns_filter`, no crash |
+| Filter off, and on without a list | lookups as before |
+| Listed name, its subdomain | no such name, from `getaddrinfo` and from the `DnsResolver` API |
+| Private DNS (strict, Quad9) | the same; unlisted names resolve |
+| Allowed name that is listed | resolves, its subdomains too |
+| Blocked name of one's own | no such name |
+| CNAME: `dyna.wikimedia.org` blocked | `www.wikipedia.org` blocked, the log names the target |
+| Exempt app | not filtered |
+| Reboot | switch, list, rules and exemption kept |
+| Lookup time, uncached names | median 55 ms on, 70 ms off: no cost that shows over the network's own variation |
+| netd memory | 9.5 MB private with the list loaded |
+
+**Found, to fix:**
+
+1. **A blocked name is tried again with the network's search domain.** The name itself is never sent, but `blocked.example.lan` is, so the DNS server still learns it, and the refusal takes a network round trip.
+2. **After the first download the app still says "no blocklist is loaded yet"** until Refresh is pressed: the resolver looks for a new file only when a name is looked up.
+
+**Still to check:** which apps get past the filter (DoH, DoT, their own DNS), and `gethostbyname`.

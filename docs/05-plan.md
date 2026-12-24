@@ -99,8 +99,8 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 **C. Features with a settings screen.** A commit series each (framework, Settings, sepolicy), one per build.
 - Auto-reboot after a set time locked (`404b6c1cae`, `system/core` `64779a076`, Settings `b6d2fa09d48`, sepolicy `f508ea338`, `8cb8bfaea`). **Done (build 67)**, see [C1](#c1-auto-reboot-2026-12-19-build-67) below.
 - PIN scrambling for the lock screen and the SIM PIN (`957ee14fb2`, `ae1517bff4`, Settings `a45240409bf`, `579ff846998`, `9c006fa892b`).
-- Wi-Fi, Bluetooth and NFC auto-off (`1923dafdd9`, `58580772bb`, Nfc `13451ce30`, `072e904b9`). **Ported, waiting for a build**, see [C3](#c3-wi-fi-bluetooth-and-nfc-auto-off-2026-12-21-next-build) below.
-- NFC off and secure NFC on by default (Nfc `44399951a`, `b5a7627ba`). **Ported, waiting for a build**, with [C3](#c3-wi-fi-bluetooth-and-nfc-auto-off-2026-12-21-next-build).
+- Wi-Fi, Bluetooth and NFC auto-off (`1923dafdd9`, `58580772bb`, Nfc `13451ce30`, `072e904b9`). **Done (build 70), the Wi-Fi timer not yet tested**, see [C3](#c3-wi-fi-bluetooth-and-nfc-auto-off-2026-12-21-build-70) below.
+- NFC off and secure NFC on by default (Nfc `44399951a`, `b5a7627ba`). **Done (build 70)**, with [C3](#c3-wi-fi-bluetooth-and-nfc-auto-off-2026-12-21-build-70).
 - Lock screen camera toggle (`4ce4118bc1`, `a2738a7f8c`); Quick Settings tiles that need an unlock (`ec4e25a587`, `c918191d61`).
 - **Network permission and Sensors permission.** **Ported, waiting for build 71**, see [C4](#c4-network-and-sensors-permissions-2026-12-24-build-71) below. Kernel side of Network, still to do: phase 9 list C, the "paranoid" socket check.
 - **Storage Scopes and Contact Scopes:** the framework infrastructure is in our port; still to do: MediaProvider `72492da1c`, ContactsProvider (`3f50c76d` and fixes), DocumentsUI, Telephony stubs, and the Permission UIs (`a3099f296`, `8362f4dd4`).
@@ -658,9 +658,16 @@ LineageOS already had its own lock screen PIN scrambling: a toggle in `LineageSe
 - **On the phone:** booted first time (slot `_a`, after the bootloop of the first try, see [07-maintenance.md](07-maintenance.md)); `kcheck.sh` clean (321 modules, 3 cameras, fingerprint with 0 HAL deaths, Bluetooth on); the camera opened; no new tombstones. One new kernel log entry: at 22 s, `cmdq_sec_late_init_wsm` failed an order-9 (2 MiB) `kzalloc` and the secure command queue session did not start (`session init failed:-6001`). The kernel is build 67's; earlier logs show `init sec context done`, so it reads as boot-time fragmentation. It may affect protected (DRM) video until the next reboot. Open item: watch for it on later boots.
 - **Logo:** our logo in place of LineageOS's ships in the same build ([assets/logo](../assets/logo/README.md)); `logocheck.sh code` matches every replaced file, and About phone's easter egg shows our mark in light and dark. The Updater's device card still drew the LineageOS mark (a different file name and path data, which the first search missed); fixed as Updater 0010 for build 69. The bootloader splash can't be replaced: the bootloader checks its signature even unlocked (tested, see the logo README).
 
-### C3: Wi-Fi, Bluetooth and NFC auto-off (2026-12-21, next build)
+### C3: Wi-Fi, Bluetooth and NFC auto-off (2026-12-21, build 70)
 
-**Status: ported, not built. Nothing of it has run.**
+**Status: in build 70 (`1798072609`, 2026-12-24). Bluetooth and NFC proven on the phone; the Wi-Fi timer is still to test, it needs adb over USB.**
+
+Results with a 15 s timeout:
+
+- Bluetooth: off 15 s after it was switched on with nothing connected. At "Never" still on after 28 s.
+- NFC: off after 15 s, `Turning off NFC after timeout` in the log, no `SecurityException`. At "Never" still on after 22 s.
+- NFC was off after the update, as expected. `svc nfc enable` fails from an unrooted adb shell (`Package android does not belong to 2000`); use `cmd nfc enable-nfc`.
+- Not tested: a Bluetooth device or an NFC tag keeping the radio on, NFC staying on across a reboot, the three entries in Settings.
 
 Settings › Security & privacy › Exploit protection gets three timeouts, each "Never" by default, from 15 seconds to 8 hours. Wi-Fi and Bluetooth turn off after that long without a connection. NFC turns off after that long without a tag or reader; a tap restarts the time.
 
@@ -757,8 +764,8 @@ The step grants all three once, in the first package scan that has the permissio
    - The VPN lockdown leaks: **done (build 54)**.
    - GrapheneOS's fixes of upstream bugs (the rest of list A): **done (build 55)**.
    - List B, one item per build: bionic thread layout (build 57), bionic libc internals (build 58), no `brk`/`sbrk` (build 59), kernel mitigations set at boot (build 60), no `execmem` for the zygotes (build 61), package and install policy (build 62), users and lock screen (build 63), privacy defaults (build 64), dialog and caller checks (build 65, one commit held), ART JIT off and no `system_server_startup` domain (B5b, build 66): **done**. Next: B9's held `9ccf5708b`.
-   - List C, one feature per build: auto-reboot (C1, build 67), PIN scrambling (C2, build 68): **done**. The Wi-Fi, Bluetooth and NFC auto-off timers (C3) are ported and wait for a build.
-   - Our own addition, the system-wide DNS filter: **written 2026-12-21**, waiting for a build ([11-dns-filter.md](11-dns-filter.md)).
+   - List C, one feature per build: auto-reboot (C1, build 67), PIN scrambling (C2, build 68): **done**. The Wi-Fi, Bluetooth and NFC auto-off timers (C3): build 70, Wi-Fi still to test. Network and Sensors permissions (C4): ported, for build 71.
+   - Our own addition, the system-wide DNS filter: **done, build 70** ([11-dns-filter.md](11-dns-filter.md)).
 4. **Integrity support** in the framework.
 5. **Calls and SMS end to end** once a SIM is available.
 6. **On-device coding agent with system access.** Details in the section below.

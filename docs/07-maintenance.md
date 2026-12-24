@@ -201,7 +201,13 @@ Incremental install, measured on build `1794738550` over `1794730100` (2026-11-1
 | signed, newer, expired a minute after issue | `feed expired at 1797755016` |
 | a TLS 1.2-only server | `SSLHandshakeException`: no handshake |
 
-A capture of the live check (`tcpdump`) shows one ClientHello to `raw.githubusercontent.com` offering only TLS 1.3 (`supported_versions` `0x304`). Automatic install and the idle reboot are not proven yet. They need a phone running a build of 68 or later with a newer build in the feed. Build 69 was published while the phone already ran it, and switching back to 68's slot after the merge doesn't give 68 (see step 7 above), so the proof waits for the build after 69.
+A capture of the live check (`tcpdump`) shows one ClientHello to `raw.githubusercontent.com` offering only TLS 1.3 (`supported_versions` `0x304`). 
+
+**Automatic install and idle reboot, tested with build 70 (2026-12-24, phone on 69):**
+
+- **The idle reboot works.** With the switch on and an update installed, `IdleRebootWorker` rebooted the phone 36 minutes after the screen went off.
+- **The automatic install has never worked.** `AutoInstaller` took its list from the database, which doesn't store whether an update is online, so it always logged `nothing to install automatically`. Fixed in Updater 0011, for build 71. Builds up to 70 have the fault, so **71 has to be installed by hand** (Install in the Updater), and the build after it is the first that can prove the fix.
+- **A phone that had the old weekly check kept it** while its settings showed 6 hours: the job was scheduled with `KEEP`. Fixed in Updater 0012. Until then, turning the periodic check off and on reschedules it, and also checks at once, which is the way to test without waiting.
 
 **A bootloop on the first try of build 68:** Updater 0003 requested `START_FOREGROUND_SERVICES_FROM_BACKGROUND` (signature|privileged) without adding it to the app's privapp allowlist. With `ro.control_privapp_permissions=enforce`, PackageManager throws in `onSystemReady` and `system_server` dies on every boot; platform signing does not exempt an app (only apps sharing the system uid pass). The phone fell back to build 67 by itself after 397 s. The permission is now allowlisted, and `lineage-build/port/privappcheck.sh <build id>` (every privileged permission each priv-app requests against its allowlists, from the signed target-files) must pass before any install: it fails on exactly that line for the broken build and passes for 67 and the rebuilt 68.
 

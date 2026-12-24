@@ -78,7 +78,7 @@ The one policy shipped (`apps/AppSetup/policies/io.github.jqssun.helium.xml`): C
 
 ## Version code
 
-AppSetup's manifest sets its own `versionCode` (device patch 0028, from the build after 69). Without one, Soong stamps the platform SDK level (37) into every build, so an OTA that changes the app leaves its versionCode and `lastUpdateTime` as they were. Launcher3 keys its icon cache on those two values: after build 69 added the launcher icon, the launcher kept showing the blank icon it had cached, while App info showed the right one. Raise the versionCode in every build that changes AppSetup. A phone already showing the blank icon recovers on any `PACKAGE_CHANGED` for the app (as root: `pm disable` and `pm enable` its `.BootReceiver`).
+AppSetup's manifest sets its own `versionCode` (device patch 0028, from build 70). Without one, Soong stamps the platform SDK level (37) into every build, so an OTA that changes the app leaves its versionCode and `lastUpdateTime` as they were. Launcher3 keys its icon cache on those two values: after build 69 added the launcher icon, the launcher kept showing the blank icon it had cached, while App info showed the right one. Raise the versionCode in every build that changes AppSetup. A phone already showing the blank icon recovers on any `PACKAGE_CHANGED` for the app (as root: `pm disable` and `pm enable` its `.BootReceiver`).
 
 ## Changing a pin
 

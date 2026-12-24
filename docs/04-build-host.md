@@ -139,9 +139,12 @@ Later patches fix what the first installs found on the phone, or add features:
 | lineage-sdk 0001 | Trust counts the user as onboarded, so no "Discover Trust" prompt (build 69) |
 | device 0026 | AppSetup's own launcher icon (build 69) ([assets/logo](../assets/logo/README.md)) |
 | frameworks/base 0126, device 0027 | ROM app policies: restrictions shipped in `system_ext` for apps no device admin manages, a switch each in AppSetup; Titanium's force-installs our uBlock Origin with our merged blocklist (build 69) ([10-appsetup.md](10-appsetup.md#app-policies)) |
-| device 0028 | AppSetup sets its own versionCode, so the launcher refreshes its icon after an OTA (next build) ([10-appsetup.md](10-appsetup.md#version-code)) |
-| DnsResolver 0001, frameworks/base 0127, system/core 0006, sepolicy 0007, device 0029 | system-wide DNS filter: the resolver blocks names from compiled lists, for every app, without root or a VPN (next build) ([11-dns-filter.md](11-dns-filter.md)) |
-| frameworks/base 0128-0130, Nfc 0002-0004, Settings 0024-0027 | phase 3 C3: Wi-Fi, Bluetooth and NFC turn off after a set time unused, GrapheneOS's timers; NFC off and secure NFC on by default (next build) ([05-plan.md](05-plan.md#c3-wi-fi-bluetooth-and-nfc-auto-off-2026-12-21-next-build)) |
+| device 0028 | AppSetup sets its own versionCode, so the launcher refreshes its icon after an OTA (build 70) ([10-appsetup.md](10-appsetup.md#version-code)) |
+| DnsResolver 0001, frameworks/base 0127, system/core 0006, sepolicy 0007, device 0029 | system-wide DNS filter: the resolver blocks names from compiled lists, for every app, without root or a VPN (build 70) ([11-dns-filter.md](11-dns-filter.md)) |
+| frameworks/base 0128-0130, Nfc 0002-0004, Settings 0024-0027 | phase 3 C3: Wi-Fi, Bluetooth and NFC turn off after a set time unused, GrapheneOS's timers; NFC off and secure NFC on by default (build 70) ([05-plan.md](05-plan.md#c3-wi-fi-bluetooth-and-nfc-auto-off-2026-12-21-next-build)) |
+| frameworks/base 0131-0137, frameworks/native 0002-0006, frameworks/av 0001-0002, libcore 0004, Connectivity 0011-0012, Permission 0005-0007, Settings 0028 | phase 3 C4: per-app Network and Sensors permissions, granted once to installed apps by our update step (build 71) |
+| frameworks/av 0003 | GrapheneOS's fix for apps sending RTP past the VPN through the media server (build 71) |
+| Updater 0011, 0012 | the automatic install finds its update; a new check interval reaches a check already scheduled (build 71) |
 | GmsCompat port | phase 2: about 100 GrapheneOS commits in 22 projects plus the GmsCompat, LogViewer and config apps, then GrapheneOS's location stack (NetworkLocation, SUPL/PSDS/geocoder settings, Wi-Fi scan access) ([06-gmscompat-port.md](06-gmscompat-port.md)) |
 
 Binary edits to vendor blobs (renames, `patchelf`) are not stored as patches, because this repo carries no proprietary files. `apply-patches.sh` performs them after the vendor patches, matching what `extract-files.py` would now produce. `BRANCH=<name>` lets a scratch worktree verify the series without moving the live branch: the whole series reproduces the built trees byte for byte.
