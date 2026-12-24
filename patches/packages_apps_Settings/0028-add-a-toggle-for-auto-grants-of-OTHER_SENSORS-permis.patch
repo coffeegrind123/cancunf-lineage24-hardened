@@ -1,0 +1,45 @@
+From 72815a4aa760338bf483a8dea155a489c9bf1d93 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Tue, 14 Feb 2023 10:05:57 +0200
+Subject: [PATCH] add a toggle for auto-grants of OTHER_SENSORS permission
+
+Change-Id: Ic2520be7e1ae95e52ec3cb1bb6e36dab3d4fb0aa
+---
+ res/values/strings_ext.xml                 | 4 ++++
+ res/xml/more_security_privacy_settings.xml | 7 +++++++
+ 2 files changed, 11 insertions(+)
+
+diff --git a/res/values/strings_ext.xml b/res/values/strings_ext.xml
+index a2552bb8c5..3fdbe8b85d 100644
+--- a/res/values/strings_ext.xml
++++ b/res/values/strings_ext.xml
+@@ -75,4 +75,8 @@ This method can be particularly useful when GNSS is unavailable or unreliable, s
+ 
+     <string name="nfc_auto_off_title">Turn off NFC automatically</string>
+     <string name="nfc_auto_off_footer">If there are no connected tags or readers, NFC will turn off after the selected timeout.</string>
++
++    <string name="auto_grant_OTHER_SENSORS_permission_title">Allow Sensors permission to apps by default</string>
++    <string name="auto_grant_OTHER_SENSORS_permission_summary_on">Sensors is a non-standard permission, apps may malfunction if it’s denied.</string>
++    <string name="auto_grant_OTHER_SENSORS_permission_summary_off">A permission prompt will be shown when an app tries to access sensors. Note that some apps may need to be manually restarted after allowing the Sensors permission.</string>
+ </resources>
+diff --git a/res/xml/more_security_privacy_settings.xml b/res/xml/more_security_privacy_settings.xml
+index af3b5ecb22..d7cac87591 100644
+--- a/res/xml/more_security_privacy_settings.xml
++++ b/res/xml/more_security_privacy_settings.xml
+@@ -97,6 +97,13 @@
+             settings:controller=
+                 "com.android.settings.sound.MediaControlsLockScreenPreferenceController" />
+ 
++        <SwitchPreferenceCompat
++            android:key="privacy_auto_grant_OTHER_SENSORS_permission"
++            android:title="@string/auto_grant_OTHER_SENSORS_permission_title"
++            android:summaryOn="@string/auto_grant_OTHER_SENSORS_permission_summary_on"
++            android:summaryOff="@string/auto_grant_OTHER_SENSORS_permission_summary_off"
++            settings:boolSettingField="android.ext.settings.ExtSettings AUTO_GRANT_OTHER_SENSORS_PERMISSION"/>
++
+         <!-- Allow software fallback for camera extensions -->
+         <SwitchPreferenceCompat
+             android:key="privacy_camera_extensions_fallback"
+-- 
+2.43.0
+

@@ -1,0 +1,74 @@
+From a54d49b7235f993f4de952ccf563dabaa5d447e3 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Wed, 23 Dec 2026 22:03:17 +0000
+Subject: [PATCH] permission: grant special runtime permissions to installed
+ apps on OTA
+
+INTERNET and OTHER_SENSORS became runtime permissions. An app that was
+installed before the update would get neither of the automatic grants
+and lose the network and the sensors. It would also lose local network
+access, which is implicitly granted from an install-time INTERNET.
+
+Grant them once, in the first package scan that has the permissions as
+runtime permissions. The definitions saved by the previous boot tell
+that scan apart, so no package state version is needed that a later
+AOSP upgrade step could collide with.
+
+Change-Id: Ia884fd8181b4368cd0c25f694742c05b282d2863
+---
+ .../permission/AppIdPermissionPolicy.kt       | 32 +++++++++++++++++++
+ 1 file changed, 32 insertions(+)
+
+diff --git a/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt b/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt
+index 5e102b653e..24724a935e 100644
+--- a/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt
++++ b/services/permission/java/com/android/server/permission/access/permission/AppIdPermissionPolicy.kt
+@@ -1405,6 +1405,27 @@ class AppIdPermissionPolicy : SchemePolicy() {
+                 newFlags = newFlags or PermissionFlags.RUNTIME_GRANTED
+             }
+ 
++            // An OTA from a build without special runtime permissions: apps that are already
++            // installed get neither the system app grant above nor the new install grant in
++            // PermissionService, and an install-time INTERNET grant was reset together with its
++            // protection level.
++            if (isFirstScanAsSpecialRuntimePermission(permissionName)) {
++                newFlags = newFlags or PermissionFlags.RUNTIME_GRANTED
++            }
++            // ACCESS_LOCAL_NETWORK is implicitly granted from INTERNET only while INTERNET is an
++            // install-time permission. inheritImplicitPermissionStates() replaces that grant for
++            // apps new to it, but skips apps that already have a state. Keep what they had,
++            // unless the user had denied it.
++            if (
++                oldFlags.hasBits(PermissionFlags.IMPLICIT_GRANTED) &&
++                    !oldFlags.hasBits(PermissionFlags.APP_OP_REVOKED) &&
++                    !newFlags.hasBits(PermissionFlags.IMPLICIT_GRANTED) &&
++                    newState.externalState.implicitToSourcePermissions[permissionName]
++                        ?.anyIndexed { _, it -> isFirstScanAsSpecialRuntimePermission(it) } == true
++            ) {
++                newFlags = newFlags or PermissionFlags.RUNTIME_GRANTED
++            }
++
+             setPermissionFlags(appId, userId, permissionName, newFlags)
+         } else {
+             Slog.e(
+@@ -1416,6 +1437,17 @@ class AppIdPermissionPolicy : SchemePolicy() {
+         }
+     }
+ 
++    /**
++     * Whether the previous state, as saved by the last boot, didn't have this special runtime
++     * permission as a runtime permission yet. True only in the first package scan after an OTA that
++     * introduces it, so user choices made later are never overwritten.
++     */
++    private fun MutateStateScope.isFirstScanAsSpecialRuntimePermission(
++        permissionName: String
++    ): Boolean =
++        isSpecialRuntimePermission(permissionName) &&
++            oldState.systemState.permissions[permissionName]?.isRuntime != true
++
+     private fun MutateStateScope.inheritImplicitPermissionStates(appId: Int, userId: Int) {
+         val targetSdkVersion = getAppIdTargetSdkVersion(appId, null)
+         val implicitPermissions = MutableIndexedSet<String>()
+-- 
+2.43.0
+

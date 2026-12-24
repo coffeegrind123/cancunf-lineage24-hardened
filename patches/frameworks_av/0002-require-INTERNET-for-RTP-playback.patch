@@ -1,0 +1,28 @@
+From bad0528ddd3d6553f088e126b582a387184d03d6 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Thu, 3 Dec 2026 07:37:06 +0000
+Subject: [PATCH] require INTERNET for RTP playback
+
+Change-Id: I827b384bdf1d3c413a2478181ac21665b7de8ad4
+---
+ media/libmediaplayerservice/MediaPlayerService.cpp | 4 ++++
+ 1 file changed, 4 insertions(+)
+
+diff --git a/media/libmediaplayerservice/MediaPlayerService.cpp b/media/libmediaplayerservice/MediaPlayerService.cpp
+index bb4c97e..b4a11a4 100644
+--- a/media/libmediaplayerservice/MediaPlayerService.cpp
++++ b/media/libmediaplayerservice/MediaPlayerService.cpp
+@@ -1120,6 +1120,10 @@ status_t MediaPlayerService::Client::setDataSource(
+ 
+ status_t MediaPlayerService::Client::setDataSource(
+         const String8& rtpParams) {
++    if (!checkPermission("android.permission.INTERNET")) {
++        return PERMISSION_DENIED;
++    }
++
+     player_type playerType = NU_PLAYER;
+     sp<MediaPlayerBase> p = setDataSource_pre(playerType);
+     if (p == NULL) {
+-- 
+2.43.0
+

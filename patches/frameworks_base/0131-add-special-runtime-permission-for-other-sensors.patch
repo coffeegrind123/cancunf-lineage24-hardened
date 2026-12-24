@@ -1,0 +1,220 @@
+From 05cfd781865b63b71856df1f6acb3bd86ed63140 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Thu, 9 Feb 2023 19:02:24 +0200
+Subject: [PATCH] add special runtime permission for other sensors
+
+Change-Id: I29f03d6eb298f6306f50e9e01850b6248c05410f
+---
+ core/api/current.txt                          |  2 ++
+ .../android/ext/settings/ExtSettings.java     |  3 +++
+ core/java/android/provider/Settings.java      |  4 +++-
+ .../pm/pkg/parsing/ParsingPackage.java        |  2 ++
+ .../pm/pkg/parsing/ParsingPackageUtils.java   |  4 ++++
+ core/res/AndroidManifest.xml                  | 12 ++++++++++
+ core/res/res/values/public-ext.xml            |  8 +++++++
+ core/res/res/values/strings.xml               | 12 ++++++++++
+ .../permission/SpecialRuntimePermUtils.java   | 24 +++++++++++++++++++
+ 9 files changed, 70 insertions(+), 1 deletion(-)
+
+diff --git a/core/api/current.txt b/core/api/current.txt
+index 572012ca46..f02db2b81c 100644
+--- a/core/api/current.txt
++++ b/core/api/current.txt
+@@ -253,6 +253,7 @@ package android {
+     field public static final String NFC = "android.permission.NFC";
+     field public static final String NFC_PREFERRED_PAYMENT_INFO = "android.permission.NFC_PREFERRED_PAYMENT_INFO";
+     field public static final String NFC_TRANSACTION_EVENT = "android.permission.NFC_TRANSACTION_EVENT";
++    field public static final String OTHER_SENSORS = "android.permission.OTHER_SENSORS";
+     field @FlaggedApi("com.android.media.mediasession.flags.override_media_session_owner") public static final String OVERRIDE_MEDIA_SESSION_OWNER = "android.permission.OVERRIDE_MEDIA_SESSION_OWNER";
+     field public static final String OVERRIDE_WIFI_CONFIG = "android.permission.OVERRIDE_WIFI_CONFIG";
+     field public static final String PACKAGE_USAGE_STATS = "android.permission.PACKAGE_USAGE_STATS";
+@@ -389,6 +390,7 @@ package android {
+     field public static final String MICROPHONE = "android.permission-group.MICROPHONE";
+     field public static final String NEARBY_DEVICES = "android.permission-group.NEARBY_DEVICES";
+     field public static final String NOTIFICATIONS = "android.permission-group.NOTIFICATIONS";
++    field public static final String OTHER_SENSORS = "android.permission-group.OTHER_SENSORS";
+     field public static final String PHONE = "android.permission-group.PHONE";
+     field public static final String READ_MEDIA_AURAL = "android.permission-group.READ_MEDIA_AURAL";
+     field public static final String READ_MEDIA_VISUAL = "android.permission-group.READ_MEDIA_VISUAL";
+diff --git a/core/java/android/ext/settings/ExtSettings.java b/core/java/android/ext/settings/ExtSettings.java
+index 10986bf320..c50dfc06a3 100644
+--- a/core/java/android/ext/settings/ExtSettings.java
++++ b/core/java/android/ext/settings/ExtSettings.java
+@@ -25,6 +25,9 @@ import java.util.function.ToIntFunction;
+  */
+ public class ExtSettings {
+ 
++    public static final BoolSetting AUTO_GRANT_OTHER_SENSORS_PERMISSION = new BoolSetting(
++            Setting.Scope.PER_USER, Settings.Secure.AUTO_GRANT_OTHER_SENSORS_PERMISSION, true);
++
+     public static final IntSetting AUTO_REBOOT_TIMEOUT = new IntSetting(
+             Setting.Scope.GLOBAL, Settings.Global.AUTO_REBOOT_TIMEOUT,
+             // default value: 18 hours
+diff --git a/core/java/android/provider/Settings.java b/core/java/android/provider/Settings.java
+index d522bba165..e6dc7dd14e 100644
+--- a/core/java/android/provider/Settings.java
++++ b/core/java/android/provider/Settings.java
+@@ -7510,7 +7510,9 @@ public final class Settings {
+         /** @see android.provider.Settings#getPublicSettingsForClass */
+         // ExtSettings BEGIN
+ 
+-
++        /** @hide */
++        @Protected(readWrite = KnownSystemPackage.SETTINGS)
++        public static final String AUTO_GRANT_OTHER_SENSORS_PERMISSION = "auto_grant_OTHER_SENSORS_perm";
+ 
+         /** @hide */
+         @Protected(read = KnownSystemPackage.SYSTEM_UI, readWrite = KnownSystemPackage.SETTINGS)
+diff --git a/core/java/com/android/internal/pm/pkg/parsing/ParsingPackage.java b/core/java/com/android/internal/pm/pkg/parsing/ParsingPackage.java
+index 141b5ef2fa..3a6648c0da 100644
+--- a/core/java/com/android/internal/pm/pkg/parsing/ParsingPackage.java
++++ b/core/java/com/android/internal/pm/pkg/parsing/ParsingPackage.java
+@@ -643,4 +643,6 @@ public interface ParsingPackage {
+     }
+ 
+     void setPackageExt(@Nullable PackageExtIface ext);
++
++    boolean isDeclaredHavingCode();
+ }
+diff --git a/core/java/com/android/internal/pm/pkg/parsing/ParsingPackageUtils.java b/core/java/com/android/internal/pm/pkg/parsing/ParsingPackageUtils.java
+index af33684bce..699072c44a 100644
+--- a/core/java/com/android/internal/pm/pkg/parsing/ParsingPackageUtils.java
++++ b/core/java/com/android/internal/pm/pkg/parsing/ParsingPackageUtils.java
+@@ -1068,6 +1068,10 @@ public class ParsingPackageUtils {
+             }
+         }
+ 
++        if (pkg.isDeclaredHavingCode() && !pkg.getUsesPermissionMapping().containsKey(android.Manifest.permission.OTHER_SENSORS)) {
++            pkg.addImplicitPermission(android.Manifest.permission.OTHER_SENSORS);
++        }
++
+         convertCompatPermissions(pkg);
+ 
+         convertSplitPermissions(pkg);
+diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
+index 075520d521..683ba636f2 100644
+--- a/core/res/AndroidManifest.xml
++++ b/core/res/AndroidManifest.xml
+@@ -2057,6 +2057,18 @@
+                 android:permissionFlags="allowedInPrivateComputeCore" />
+     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+ 
++    <permission-group android:name="android.permission-group.OTHER_SENSORS"
++        android:icon="@drawable/perm_group_location"
++        android:label="@string/permgrouplab_otherSensors"
++        android:description="@string/permgroupdesc_otherSensors"
++        android:priority="1000" />
++
++    <permission android:name="android.permission.OTHER_SENSORS"
++        android:permissionGroup="android.permission-group.UNDEFINED"
++        android:label="@string/permlab_otherSensors"
++        android:description="@string/permdesc_otherSensors"
++        android:protectionLevel="dangerous" />
++
+     <!-- ====================================================================== -->
+     <!-- REMOVED PERMISSIONS                                                    -->
+     <!-- ====================================================================== -->
+diff --git a/core/res/res/values/public-ext.xml b/core/res/res/values/public-ext.xml
+index 20a09637bd..726451e972 100644
+--- a/core/res/res/values/public-ext.xml
++++ b/core/res/res/values/public-ext.xml
+@@ -41,5 +41,13 @@
+         <public name="bg_dexopt_completed_notif_text"/>
+         <!-- @hide -->
+         <public name="bluetooth_auto_off_attribution_label"/>
++        <!-- @hide -->
++        <public name="permgrouplab_otherSensors"/>
++        <!-- @hide -->
++        <public name="permgroupdesc_otherSensors"/>
++        <!-- @hide -->
++        <public name="permlab_otherSensors"/>
++        <!-- @hide -->
++        <public name="permdesc_otherSensors"/>
+     </staging-public-group>
+ </resources>
+diff --git a/core/res/res/values/strings.xml b/core/res/res/values/strings.xml
+index 1a40db37ef..5056492197 100644
+--- a/core/res/res/values/strings.xml
++++ b/core/res/res/values/strings.xml
+@@ -1107,6 +1107,11 @@
+     <!-- Description of a category of application permissions, listed so the user can choose whether they want to allow the application to do this. [CHAR LIMIT=NONE]-->
+     <string name="permgroupdesc_xr_tracking_sensitive">precisely scan area and track head</string>
+ 
++    <!-- Title of a category of application permissions, listed so the user can choose whether they want to allow the application to do this. -->
++    <string name="permgrouplab_otherSensors">Sensors</string>
++    <!-- Description of a category of application permissions, listed so the user can choose whether they want to allow the application to do this. -->
++    <string name="permgroupdesc_otherSensors">access sensor data about orientation, movement, etc.</string>
++
+     <!-- Title for the capability of an accessibility service to retrieve window content. -->
+     <string name="capability_title_canRetrieveWindowContent">Retrieve window content</string>
+     <!-- Description for the capability of an accessibility service to retrieve window content. -->
+@@ -1536,6 +1541,13 @@
+     <!-- Description of the background body sensors permission, listed so the user can decide whether to allow the application to access data from body sensors in the background. [CHAR LIMIT=NONE] -->
+     <string name="permdesc_bodySensors_background" product="default">Allows the app to access body sensor data, such as heart rate, temperature, and blood oxygen percentage, while the app is in the background.</string>
+ 
++    <!-- Title of the sensors permission, listed so the user can decide whether to allow the application to access sensor data. [CHAR LIMIT=80] -->
++    <string name="permlab_otherSensors">access sensors (like the compass)
++    </string>
++    <!-- Description of the sensors permission, listed so the user can decide whether to allow the application to access data from sensors. [CHAR LIMIT=NONE] -->
++    <string name="permdesc_otherSensors" product="default">Allows the app to access data from sensors
++    monitoring orientation, movement, vibration (including low frequency sound) and environmental data</string>
++
+     <!-- Title of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
+     <string name="permlab_readCalendar">Read calendar events and details</string>
+     <!-- Description of an application permission, listed so the user can choose whether they want to allow the application to do this. -->
+diff --git a/services/core/java/com/android/server/pm/permission/SpecialRuntimePermUtils.java b/services/core/java/com/android/server/pm/permission/SpecialRuntimePermUtils.java
+index 9f548ff6dd..7562a73fe2 100644
+--- a/services/core/java/com/android/server/pm/permission/SpecialRuntimePermUtils.java
++++ b/services/core/java/com/android/server/pm/permission/SpecialRuntimePermUtils.java
+@@ -1,10 +1,16 @@
+ package com.android.server.pm.permission;
+ 
++import android.Manifest;
++import android.app.ActivityManager;
+ import android.content.Context;
++import android.ext.settings.ExtSettings;
++import android.os.Build;
+ import android.util.ArraySet;
+ import android.util.EmptyArray;
+ 
+ import com.android.internal.pm.pkg.component.ParsedUsesPermission;
++import com.android.server.LocalServices;
++import com.android.server.pm.UserManagerInternal;
+ import com.android.server.pm.pkg.AndroidPackage;
+ import com.android.server.pm.pkg.PackageState;
+ 
+@@ -12,6 +18,7 @@ public class SpecialRuntimePermUtils {
+     private static final String TAG = SpecialRuntimePermUtils.class.getSimpleName();
+ 
+     private static final ArraySet<String> specialRuntimePermissions = new ArraySet<>(new String[] {
++            Manifest.permission.OTHER_SENSORS,
+     });
+ 
+     public static boolean isSpecialRuntimePermission(String permission) {
+@@ -27,6 +34,23 @@ public class SpecialRuntimePermUtils {
+             return false;
+         }
+ 
++        if (Manifest.permission.OTHER_SENSORS.equals(perm)) {
++            if (ActivityManager.getService() == null) {
++                // a failsafe: should never happen
++                Slog.d(TAG, "AMS is null");
++                if (Build.isDebuggable()) {
++                    throw new IllegalStateException();
++                }
++                return false;
++            }
++
++            var um = LocalServices.getService(UserManagerInternal.class);
++            // use parent profile settings for work profile
++            int userIdForSettings = um.getProfileParentId(userId);
++
++            return ExtSettings.AUTO_GRANT_OTHER_SENSORS_PERMISSION.get(ctx, userIdForSettings);
++        }
++
+         return true;
+     }
+ 
+-- 
+2.43.0
+

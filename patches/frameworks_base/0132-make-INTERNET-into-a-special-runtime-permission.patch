@@ -1,0 +1,98 @@
+From 9b110c39ca48edf545de3ae079554ee8fc06de43 Mon Sep 17 00:00:00 2001
+From: Daniel Micay <danielmicay@gmail.com>
+Date: Sun, 17 Mar 2019 17:59:15 +0200
+Subject: [PATCH] make INTERNET into a special runtime permission
+
+Change-Id: I160bb50b1d837be29a2b468cbd8bab1f870ce640
+---
+ core/api/current.txt                                   |  1 +
+ core/res/AndroidManifest.xml                           | 10 +++++++++-
+ core/res/res/values/public-ext.xml                     |  4 ++++
+ core/res/res/values/strings.xml                        |  5 +++++
+ .../server/pm/permission/SpecialRuntimePermUtils.java  |  1 +
+ 5 files changed, 20 insertions(+), 1 deletion(-)
+
+diff --git a/core/api/current.txt b/core/api/current.txt
+index f02db2b81c..a06e66ff81 100644
+--- a/core/api/current.txt
++++ b/core/api/current.txt
+@@ -389,6 +389,7 @@ package android {
+     field public static final String LOCATION = "android.permission-group.LOCATION";
+     field public static final String MICROPHONE = "android.permission-group.MICROPHONE";
+     field public static final String NEARBY_DEVICES = "android.permission-group.NEARBY_DEVICES";
++    field public static final String NETWORK = "android.permission-group.NETWORK";
+     field public static final String NOTIFICATIONS = "android.permission-group.NOTIFICATIONS";
+     field public static final String OTHER_SENSORS = "android.permission-group.OTHER_SENSORS";
+     field public static final String PHONE = "android.permission-group.PHONE";
+diff --git a/core/res/AndroidManifest.xml b/core/res/AndroidManifest.xml
+index 683ba636f2..92562069c4 100644
+--- a/core/res/AndroidManifest.xml
++++ b/core/res/AndroidManifest.xml
+@@ -2342,13 +2342,21 @@
+     <!-- ======================================= -->
+     <eat-comment />
+ 
++    <!-- Network access -->
++    <permission-group android:name="android.permission-group.NETWORK"
++        android:icon="@drawable/perm_group_network"
++        android:label="@string/permgrouplab_network"
++        android:description="@string/permgroupdesc_network"
++        android:priority="900" />
++
+     <!-- Allows applications to open network sockets.
+          <p>Protection level: normal
+     -->
+     <permission android:name="android.permission.INTERNET"
++        android:permissionGroup="android.permission-group.UNDEFINED"
+         android:description="@string/permdesc_createNetworkSockets"
+         android:label="@string/permlab_createNetworkSockets"
+-        android:protectionLevel="normal|instant" />
++        android:protectionLevel="dangerous|instant" />
+ 
+     <!-- Allows applications to access information about networks.
+          <p>Protection level: normal
+diff --git a/core/res/res/values/public-ext.xml b/core/res/res/values/public-ext.xml
+index 726451e972..2a8d52242d 100644
+--- a/core/res/res/values/public-ext.xml
++++ b/core/res/res/values/public-ext.xml
+@@ -49,5 +49,9 @@
+         <public name="permlab_otherSensors"/>
+         <!-- @hide -->
+         <public name="permdesc_otherSensors"/>
++        <!-- @hide -->
++        <public name="permgrouplab_network"/>
++        <!-- @hide -->
++        <public name="permgroupdesc_network"/>
+     </staging-public-group>
+ </resources>
+diff --git a/core/res/res/values/strings.xml b/core/res/res/values/strings.xml
+index 5056492197..1ad27454f4 100644
+--- a/core/res/res/values/strings.xml
++++ b/core/res/res/values/strings.xml
+@@ -1112,6 +1112,11 @@
+     <!-- Description of a category of application permissions, listed so the user can choose whether they want to allow the application to do this. -->
+     <string name="permgroupdesc_otherSensors">access sensor data about orientation, movement, etc.</string>
+ 
++    <!-- Title of a category of application permissions, listed so the user can choose whether they want to allow the application to do this. -->
++    <string name="permgrouplab_network">Network</string>
++    <!-- Description of a category of application permissions, listed so the user can choose whether they want to allow the application to do this. -->
++    <string name="permgroupdesc_network">access the network</string>
++
+     <!-- Title for the capability of an accessibility service to retrieve window content. -->
+     <string name="capability_title_canRetrieveWindowContent">Retrieve window content</string>
+     <!-- Description for the capability of an accessibility service to retrieve window content. -->
+diff --git a/services/core/java/com/android/server/pm/permission/SpecialRuntimePermUtils.java b/services/core/java/com/android/server/pm/permission/SpecialRuntimePermUtils.java
+index 7562a73fe2..6b75f74b3e 100644
+--- a/services/core/java/com/android/server/pm/permission/SpecialRuntimePermUtils.java
++++ b/services/core/java/com/android/server/pm/permission/SpecialRuntimePermUtils.java
+@@ -18,6 +18,7 @@ public class SpecialRuntimePermUtils {
+     private static final String TAG = SpecialRuntimePermUtils.class.getSimpleName();
+ 
+     private static final ArraySet<String> specialRuntimePermissions = new ArraySet<>(new String[] {
++            Manifest.permission.INTERNET,
+             Manifest.permission.OTHER_SENSORS,
+     });
+ 
+-- 
+2.43.0
+

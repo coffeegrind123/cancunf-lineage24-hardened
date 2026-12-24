@@ -102,9 +102,7 @@ Surveyed 2026-12-06: GrapheneOS's own commits on `android-17.0.0_r1` in 32 repos
 - Wi-Fi, Bluetooth and NFC auto-off (`1923dafdd9`, `58580772bb`, Nfc `13451ce30`, `072e904b9`). **Ported, waiting for a build**, see [C3](#c3-wi-fi-bluetooth-and-nfc-auto-off-2026-12-21-next-build) below.
 - NFC off and secure NFC on by default (Nfc `44399951a`, `b5a7627ba`). **Ported, waiting for a build**, with [C3](#c3-wi-fi-bluetooth-and-nfc-auto-off-2026-12-21-next-build).
 - Lock screen camera toggle (`4ce4118bc1`, `a2738a7f8c`); Quick Settings tiles that need an unlock (`ec4e25a587`, `c918191d61`).
-- **Network permission** (`ead3c0cd36`, `83205bcc3a`, `c159462f7b`, libcore `b3fd0834199`, Connectivity `7bcec5f503`, `8a26e9c360`, `80cf200e43`, frameworks/av `95d9e77c3e`, Permission UI). The infrastructure for special runtime permissions is already in our port. Kernel side: phase 9 list C, the "paranoid" socket check. Also needed: the install dialog's checkbox (`9ab621aa7c`), Permission `9c3cbe446a`, `31beef3a83`, `265bec10d0`.
-  - **GrapheneOS's code alone would cut off every app already installed** (read in the source 2026-12-23, not run). `INTERNET` changes from an install-time to a runtime permission. `AppIdPermissionPolicy` keeps only `MASK_RUNTIME` flags for runtime permissions, and `INSTALL_GRANTED` isn't one of them. The automatic grant covers only system apps and new installs. An update over an existing system therefore needs a one-time migration step that grants it to installed apps. The Sensors permission needs the same.
-- **Sensors permission** (`b1fc9e346d`, `814d776c8b`, frameworks/native `3a6057f01f`, `8dfa123c2a`, `24ef4ca9e7`, `ee5bdc0ea8`, `0aaefdd08d`, Settings `257ba3062b`, Permission `628574d57d`). Needs the migration step above.
+- **Network permission and Sensors permission.** **Ported, waiting for build 71**, see [C4](#c4-network-and-sensors-permissions-2026-12-24-build-71) below. Kernel side of Network, still to do: phase 9 list C, the "paranoid" socket check.
 - **Storage Scopes and Contact Scopes:** the framework infrastructure is in our port; still to do: MediaProvider `72492da1c`, ContactsProvider (`3f50c76d` and fixes), DocumentsUI, Telephony stubs, and the Permission UIs (`a3099f296`, `8362f4dd4`).
 - Secure paste: per-app clipboard access (`96d35a691c` and 10 more, Settings UI).
 - **Per-app exploit protection:** native debugging (`1c765cc996`), dynamic code loading from memory and storage (`873bb19fde`, art `2fd67903f1`, `7fe16a53d2`, libcore `794d320080d`), and the SELinux flags that carry them to the kernel (`1e74002b21`, `system/zygote` `3276f78`, `0567311`, `external/selinux` `2ce3a318`, logd forwarding `e0d5befb`, `7b755a0e`). Kernel side: phase 9 list C, `tsec_flags`.
@@ -688,6 +686,42 @@ Settings › Security & privacy › Exploit protection gets three timeouts, each
 3. Wi-Fi: `wifi_off_timeout`, **with adb over USB**: it stays on while connected, and turns off 15 s after its network is forgotten or out of range.
 4. After the update: NFC is off. Switched on by hand, it stays on across a reboot. Defaults in the APK: `enable_nfc_default` false, `secure_nfc_default` true.
 5. All three at "Never" (0): nothing turns off. The three entries show in Settings and store what is picked.
+
+### C4: Network and Sensors permissions (2026-12-24, build 71)
+
+**Status: ported, not built. Nothing of it has run.**
+
+Every app gets two more switches on its permissions page. **Network** is Android's `INTERNET`, which apps otherwise get at install and can't lose. **Sensors** (`OTHER_SENSORS`) covers the sensors Android has no permission for: movement, compass, barometer and the like. Both are allowed by default, as on GrapheneOS. The install dialog has a checkbox to install an app without Network. Settings has a switch to stop allowing Sensors for new apps, and an app that is denied sensors causes a notification.
+
+| Project | GrapheneOS commits | Change |
+|---|---|---|
+| `frameworks_base` | `b1fc9e346d`, `ead3c0cd36`, `83205bcc3a`, `c159462f7b`, `814d776c8b`, `9ab621aa7c` | the two permissions, compatibility for apps that expect Network, jobs that need a network, the notification, the install checkbox |
+| `frameworks_base` | ours | the update step below |
+| `frameworks_native` | `c3636ec0b4`, `f7ea87fb3a`, `920affc04a`, `f1457faa52`, `6c03d26b7e` | the sensor service checks the permission |
+| `frameworks_av` (new project) | `6b1071a162`, `7d2e099613` | media played for an app needs that app's Network permission |
+| `frameworks_av` | `165ff0138b` | a VPN leak: an app could have the media server send its RTP stream over a network of its choice, past a lockdown VPN |
+| `libcore` | `b3fd0834199` | a denied app sees an unknown host, not a crash |
+| `packages_modules_Connectivity` | `7bcec5f503`, `8a26e9c360` | a denied app sees the network as down |
+| `packages_modules_Permission` | `bf0b06957`, `04a6c756b`, `628574d57d` | the permission pages |
+| `packages_apps_Settings` | `60bde182d01` | the Sensors default |
+
+**The update step is ours.** GrapheneOS grants both permissions to system apps and new installs only. Over an existing system that breaks every installed app in three ways:
+
+1. `INTERNET` changes from an install-time to a runtime permission, and Android resets a permission's state when that happens.
+2. `OTHER_SENSORS` is new, so installed apps have no state for it.
+3. `ACCESS_LOCAL_NETWORK` comes with an install-time `INTERNET`. That grant ends, and the code that replaces it skips apps that already have a state. On the test phone 14 packages have it this way.
+
+The step grants all three once, in the first package scan that has the permissions as runtime permissions. The definitions saved by the previous boot tell that scan apart. Raising AOSP's package state version would also work, but a later AOSP step with the same number would then be skipped.
+
+**Differs from GrapheneOS:** the install dialog's null checks come from their current branch. Our base's version would crash in the layout without the checkbox.
+
+**Proof to run on the phone:**
+
+1. Before the update, save `dumpsys package` for all third-party apps. After it, `INTERNET` and `OTHER_SENSORS` are granted to each, and `ACCESS_LOCAL_NETWORK` is as it was.
+2. Turn Network off for one app: it sees no network and doesn't crash. Reboot: still off.
+3. Turn Sensors off for one app: no sensor events, one notification. Reboot: still off.
+4. Install an app with the checkbox off: no Network. With it on: Network.
+5. The Sensors default off: a new app has no Sensors, installed apps keep it.
 
 ## Banking
 

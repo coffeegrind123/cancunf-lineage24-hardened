@@ -1,0 +1,60 @@
+From 1055ce9874eee720f194d2fde44def678cb86b1d Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Wed, 5 Oct 2022 19:58:49 +0300
+Subject: [PATCH] make a callback on OTHER_SENSORS permission denials
+
+Change-Id: I67304db0e84ffd201720168108c54cc59177d39d
+---
+ services/sensorservice/SensorService.cpp | 22 ++++++++++++++++++++++
+ 1 file changed, 22 insertions(+)
+
+diff --git a/services/sensorservice/SensorService.cpp b/services/sensorservice/SensorService.cpp
+index a4224b94f5..2a0514b830 100644
+--- a/services/sensorservice/SensorService.cpp
++++ b/services/sensorservice/SensorService.cpp
+@@ -2519,6 +2519,8 @@ bool SensorService::canAccessSensor(const Sensor& sensor, const char* operation,
+ 
+     const int32_t opCode = sensor.getRequiredAppOp();
+ 
++    bool protectedByOtherSensorsPerm = false;
++
+     bool canAccess = false;
+     if (IPCThreadState::self()->getCallingUid() == AID_SYSTEM) {
+         // Allow access if it is requested from system.
+@@ -2543,6 +2545,7 @@ bool SensorService::canAccessSensor(const Sensor& sensor, const char* operation,
+             // upstream allows access to these sensors without the ACTIVITY_RECOGNITION permission
+             // for targetSdk < 29 apps, enforce the OTHER_SENSORS permission instead
+             const String16 requiredPermission("android.permission.OTHER_SENSORS");
++            protectedByOtherSensorsPerm = true;
+ 
+             // copied from hasPermissionForSensor() below
+             canAccess = checkPermission(requiredPermission,
+@@ -2553,6 +2556,25 @@ bool SensorService::canAccessSensor(const Sensor& sensor, const char* operation,
+     if (!canAccess) {
+         ALOGE("%s %s a sensor (%s) without holding %s", String8(opPackageName).c_str(),
+               operation, sensor.getName().c_str(), sensor.getRequiredPermission().c_str());
++
++        if (!protectedByOtherSensorsPerm) {
++            protectedByOtherSensorsPerm = (sensor.getRequiredPermission() == "android.permission.OTHER_SENSORS");
++        }
++
++        if (protectedByOtherSensorsPerm) {
++            sp<IBinder> binder = defaultServiceManager()->getService(String16("package_native"));
++            if (binder != nullptr) {
++                sp<content::pm::IPackageManagerNative> packageManager =
++                        interface_cast<content::pm::IPackageManagerNative>(binder);
++                if (packageManager != nullptr) {
++                    int32_t callingUid = IPCThreadState::self()->getCallingUid();
++                    AutoCallerClear acc;
++                    packageManager->onDeniedSpecialRuntimePermissionOp(
++                        String16("android.permission.OTHER_SENSORS"),
++                        callingUid, opPackageName);
++                }
++            }
++        }
+     }
+ 
+     return canAccess;
+-- 
+2.43.0
+

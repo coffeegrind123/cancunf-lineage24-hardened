@@ -1,0 +1,34 @@
+From 124f7fd0e61ec400e2b172e31e62e230ffd95678 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Mon, 7 Dec 2026 03:46:50 +0000
+Subject: [PATCH] fix padding of the blocked sensor card in permission app
+ lists
+
+Change-Id: Ibe807699bfef590c745e9773e02976e84492a6c2
+---
+ .../permission/ui/handheld/v31/CardViewPreference.java         | 3 ++-
+ 1 file changed, 2 insertions(+), 1 deletion(-)
+
+diff --git a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/v31/CardViewPreference.java b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/v31/CardViewPreference.java
+index 008813a835..f199f9ee14 100644
+--- a/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/v31/CardViewPreference.java
++++ b/PermissionController/src/com/android/permissioncontroller/permission/ui/handheld/v31/CardViewPreference.java
+@@ -27,13 +27,14 @@ import androidx.preference.Preference;
+ import androidx.preference.PreferenceViewHolder;
+ 
+ import com.android.permissioncontroller.R;
++import com.android.settingslib.widget.GroupSectionDividerMixin;
+ 
+ 
+ /**
+  * A Preference representing a banner message represented as a CardView
+  */
+ @RequiresApi(Build.VERSION_CODES.S)
+-public class CardViewPreference extends Preference {
++public class CardViewPreference extends Preference implements GroupSectionDividerMixin {
+ 
+     private String mAction;
+ 
+-- 
+2.43.0
+

@@ -1,0 +1,31 @@
+From 7aac28d77359df03aadd5a4fc5330efa93317855 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Wed, 4 Mar 2026 18:53:35 +0000
+Subject: [PATCH] fix INTERNET permission enforcement for MediaPlayerService
+ clients
+
+Change-Id: I0b79a2134f6c012b50b465d9ca5f399b6e2b8022
+---
+ media/libmediaplayerservice/MediaPlayerService.cpp | 6 +++---
+ 1 file changed, 3 insertions(+), 3 deletions(-)
+
+diff --git a/media/libmediaplayerservice/MediaPlayerService.cpp b/media/libmediaplayerservice/MediaPlayerService.cpp
+index 4a578ad..bb4c97e 100644
+--- a/media/libmediaplayerservice/MediaPlayerService.cpp
++++ b/media/libmediaplayerservice/MediaPlayerService.cpp
+@@ -1019,9 +1019,9 @@ status_t MediaPlayerService::Client::setDataSource(
+     if (url == NULL)
+         return UNKNOWN_ERROR;
+ 
+-    if ((strncmp(url, "http://", 7) == 0) ||
+-        (strncmp(url, "https://", 8) == 0) ||
+-        (strncmp(url, "rtsp://", 7) == 0)) {
++    if ((strncasecmp(url, "http://", 7) == 0) ||
++        (strncasecmp(url, "https://", 8) == 0) ||
++        (strncasecmp(url, "rtsp://", 7) == 0)) {
+         if (!checkPermission("android.permission.INTERNET")) {
+             return PERMISSION_DENIED;
+         }
+-- 
+2.43.0
+

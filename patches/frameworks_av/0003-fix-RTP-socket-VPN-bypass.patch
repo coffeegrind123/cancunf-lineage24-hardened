@@ -1,0 +1,47 @@
+From c4b0b495d707c2576a05defe0ef7c3cc459f4d07 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Thu, 3 Dec 2026 08:53:47 +0000
+Subject: [PATCH] fix RTP socket VPN bypass
+
+---
+ media/libmediaplayerservice/MediaPlayerService.cpp  | 6 ++++++
+ media/libmediaplayerservice/MediaRecorderClient.cpp | 6 ++++++
+ 2 files changed, 12 insertions(+)
+
+diff --git a/media/libmediaplayerservice/MediaPlayerService.cpp b/media/libmediaplayerservice/MediaPlayerService.cpp
+index b4a11a4..a358d80 100644
+--- a/media/libmediaplayerservice/MediaPlayerService.cpp
++++ b/media/libmediaplayerservice/MediaPlayerService.cpp
+@@ -1123,6 +1123,12 @@ status_t MediaPlayerService::Client::setDataSource(
+     if (!checkPermission("android.permission.INTERNET")) {
+         return PERMISSION_DENIED;
+     }
++    // The network is selected by mediaserver, which is allowed to select any network and to
++    // bypass VPN, including when VPN lockdown is enabled
++    if (rtpParams.contains("rtp-param-set-socket-network")
++            && !checkPermission("android.permission.CONNECTIVITY_USE_RESTRICTED_NETWORKS")) {
++        return PERMISSION_DENIED;
++    }
+ 
+     player_type playerType = NU_PLAYER;
+     sp<MediaPlayerBase> p = setDataSource_pre(playerType);
+diff --git a/media/libmediaplayerservice/MediaRecorderClient.cpp b/media/libmediaplayerservice/MediaRecorderClient.cpp
+index 4d70a71..a508547 100644
+--- a/media/libmediaplayerservice/MediaRecorderClient.cpp
++++ b/media/libmediaplayerservice/MediaRecorderClient.cpp
+@@ -249,6 +249,12 @@ status_t MediaRecorderClient::setVideoFrameRate(int frames_per_second)
+ 
+ status_t MediaRecorderClient::setParameters(const String8& params) {
+     ALOGV("setParameters(%s)", params.c_str());
++    // The network is selected by mediaserver, which is allowed to select any network and to
++    // bypass VPN, including when VPN lockdown is enabled
++    if (params.contains("rtp-param-set-socket-network")
++            && !checkPermission("android.permission.CONNECTIVITY_USE_RESTRICTED_NETWORKS")) {
++        return PERMISSION_DENIED;
++    }
+     Mutex::Autolock lock(mLock);
+     if (mRecorder == NULL) {
+         ALOGE("recorder is not initialized");
+-- 
+2.43.0
+

@@ -29,6 +29,7 @@ declare -A PATHS=(
     # GmsCompat port (docs/06-gmscompat-port.md)
     [art]=art
     [bionic]=bionic
+    [frameworks_av]=frameworks/av
     [frameworks_base]=frameworks/base
     [frameworks_native]=frameworks/native
     [frameworks_opt_telephony]=frameworks/opt/telephony

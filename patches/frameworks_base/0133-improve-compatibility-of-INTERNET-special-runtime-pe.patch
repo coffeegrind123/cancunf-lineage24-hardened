@@ -1,0 +1,219 @@
+From 1068e97816d34a2ebf09d143ad6439c3565a699e Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Sun, 31 Jul 2022 18:00:35 +0300
+Subject: [PATCH] improve compatibility of INTERNET special runtime permission
+
+Change-Id: I38f7318455a42d32dff1e17a386ceb5ddca06d37
+---
+ core/api/system-current.txt                   |  1 +
+ core/java/android/app/DownloadManager.java    | 23 +++++++++++++
+ .../pm/SpecialRuntimePermAppUtils.java        | 12 ++++++-
+ .../android/content/pm/SrtPermissions.java    |  8 +++++
+ .../permission/SpecialRuntimePermUtils.java   | 34 +++++++++++++++++++
+ 5 files changed, 77 insertions(+), 1 deletion(-)
+
+diff --git a/core/api/system-current.txt b/core/api/system-current.txt
+index e69e7647f8..ff0b129bed 100644
+--- a/core/api/system-current.txt
++++ b/core/api/system-current.txt
+@@ -5338,6 +5338,7 @@ package android.content.pm {
+   }
+ 
+   public class SpecialRuntimePermAppUtils {
++    method public static boolean isInternetCompatEnabled();
+   }
+ 
+   public final class SuspendDialogInfo implements android.os.Parcelable {
+diff --git a/core/java/android/app/DownloadManager.java b/core/java/android/app/DownloadManager.java
+index b85ee02b56..7fdf86bfb3 100644
+--- a/core/java/android/app/DownloadManager.java
++++ b/core/java/android/app/DownloadManager.java
+@@ -35,6 +35,7 @@ import android.content.Context;
+ import android.database.Cursor;
+ import android.database.CursorWrapper;
+ import android.database.DatabaseUtils;
++import android.database.MatrixCursor;
+ import android.net.ConnectivityManager;
+ import android.net.NetworkPolicyManager;
+ import android.net.Uri;
+@@ -54,6 +55,8 @@ import android.util.LongSparseArray;
+ import android.util.Pair;
+ import android.webkit.MimeTypeMap;
+ 
++import android.content.pm.SpecialRuntimePermAppUtils;
++
+ import java.io.File;
+ import java.io.FileNotFoundException;
+ import java.util.ArrayList;
+@@ -1144,6 +1147,11 @@ public class DownloadManager {
+      * future calls related to this download. Returns -1 if the operation fails.
+      */
+     public long enqueue(Request request) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            // invalid id (DownloadProvider uses SQLite and returns a row id)
++            return -1;
++        }
++
+         ContentValues values = request.toContentValues(mPackageName);
+         Uri downloadUri = mResolver.insert(Downloads.Impl.CONTENT_URI, values);
+         if (downloadUri == null) {
+@@ -1181,6 +1189,11 @@ public class DownloadManager {
+      * @return the number of downloads actually removed
+      */
+     public int remove(long... ids) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            // underlying provider is protected by the INTERNET permission
++            return 0;
++        }
++
+         return markRowDeleted(ids);
+     }
+ 
+@@ -1196,6 +1209,11 @@ public class DownloadManager {
+ 
+     /** @hide */
+     public Cursor query(Query query, String[] projection) {
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            // underlying provider is protected by the INTERNET permission
++            return new MatrixCursor(projection);
++        }
++
+         Cursor underlyingCursor = query.runQuery(mResolver, projection, mBaseUri);
+         if (underlyingCursor == null) {
+             return null;
+@@ -1602,6 +1620,11 @@ public class DownloadManager {
+             throw new IllegalArgumentException(" invalid value for param: totalBytes");
+         }
+ 
++        if (SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            // underlying provider is protected by the INTERNET permission
++            return -1;
++        }
++
+         // if there is already an entry with the given path name in downloads.db, return its id
+         Request request;
+         if (uri != null) {
+diff --git a/core/java/android/content/pm/SpecialRuntimePermAppUtils.java b/core/java/android/content/pm/SpecialRuntimePermAppUtils.java
+index 1c947cf244..85ca727f0d 100644
+--- a/core/java/android/content/pm/SpecialRuntimePermAppUtils.java
++++ b/core/java/android/content/pm/SpecialRuntimePermAppUtils.java
+@@ -16,12 +16,22 @@
+ 
+ package android.content.pm;
+ 
+-import android.Manifest;
+ import android.annotation.SystemApi;
+ 
+ /** @hide */
+ @SystemApi
+ public class SpecialRuntimePermAppUtils {
+ 
++    private static boolean isInternetCompatEnabled;
++
++    /** @hide */
++    public static void enableInternetCompat() {
++        isInternetCompatEnabled = true;
++    }
++
++    public static boolean isInternetCompatEnabled() {
++        return isInternetCompatEnabled;
++    }
++
+     private SpecialRuntimePermAppUtils() {}
+ }
+diff --git a/core/java/android/content/pm/SrtPermissions.java b/core/java/android/content/pm/SrtPermissions.java
+index 4f80d26bf7..73338d14b7 100644
+--- a/core/java/android/content/pm/SrtPermissions.java
++++ b/core/java/android/content/pm/SrtPermissions.java
+@@ -4,6 +4,8 @@ import android.Manifest;
+ 
+ /** @hide */
+ public class SrtPermissions { // "special runtime permissions"
++    public static final int FLAG_INTERNET_COMPAT_ENABLED = 1;
++
+     private static int flags;
+ 
+     public static int getFlags() {
+@@ -12,10 +14,16 @@ public class SrtPermissions { // "special runtime permissions"
+ 
+     public static void setFlags(int value) {
+         flags = value;
++
++        if ((value & FLAG_INTERNET_COMPAT_ENABLED) != 0) {
++            SpecialRuntimePermAppUtils.enableInternetCompat();
++        }
+     }
+ 
+     public static boolean shouldSpoofSelfCheck(String permName) {
+         switch (permName) {
++            case Manifest.permission.INTERNET:
++                return SpecialRuntimePermAppUtils.isInternetCompatEnabled();
+             default:
+                 return false;
+         }
+diff --git a/services/core/java/com/android/server/pm/permission/SpecialRuntimePermUtils.java b/services/core/java/com/android/server/pm/permission/SpecialRuntimePermUtils.java
+index 6b75f74b3e..8ab2dbda2d 100644
+--- a/services/core/java/com/android/server/pm/permission/SpecialRuntimePermUtils.java
++++ b/services/core/java/com/android/server/pm/permission/SpecialRuntimePermUtils.java
+@@ -2,11 +2,16 @@ package com.android.server.pm.permission;
+ 
+ import android.Manifest;
+ import android.app.ActivityManager;
++import android.companion.virtual.VirtualDeviceManager;
+ import android.content.Context;
++import android.content.pm.PackageManager;
++import android.content.pm.SrtPermissions;
+ import android.ext.settings.ExtSettings;
+ import android.os.Build;
++import android.os.Bundle;
+ import android.util.ArraySet;
+ import android.util.EmptyArray;
++import android.util.Slog;
+ 
+ import com.android.internal.pm.pkg.component.ParsedUsesPermission;
+ import com.android.server.LocalServices;
+@@ -61,6 +66,11 @@ public class SpecialRuntimePermUtils {
+         for (ParsedUsesPermission perm : pkg.getUsesPermissionMapping().values()) {
+             String name = perm.getName();
+             switch (name) {
++                case Manifest.permission.INTERNET:
++                    if (shouldEnableInternetCompat(pkg, pkgState, userId)) {
++                        flags |= SrtPermissions.FLAG_INTERNET_COMPAT_ENABLED;
++                    }
++                    continue;
+                 default:
+                     continue;
+             }
+@@ -69,5 +79,29 @@ public class SpecialRuntimePermUtils {
+         return flags;
+     }
+ 
++    private static boolean shouldEnableInternetCompat(AndroidPackage pkg, PackageState pkgState, int userId) {
++        if (pkgState.isSystem() || pkgState.isUpdatedSystemApp()) {
++            // system packages should be aware of runtime INTERNET permission
++            return false;
++        }
++
++        Bundle metadata = pkg.getMetaData();
++        if (metadata != null) {
++            String key = Manifest.permission.INTERNET + ".mode";
++            if ("runtime".equals(metadata.getString(key))) {
++                // AndroidManifest has
++                // <meta-data android:name="android.permission.INTERNET.mode" android:value="runtime" />
++                // declaration inside the <application> element
++                return false;
++            }
++        }
++
++        var permManager = LocalServices.getService(PermissionManagerServiceInternal.class);
++        // enable InternetCompat if package doesn't have the INTERNET permission
++        return permManager.checkPermission(pkg.getPackageName(),
++                Manifest.permission.INTERNET, VirtualDeviceManager.PERSISTENT_DEVICE_ID_DEFAULT, userId)
++                != PackageManager.PERMISSION_GRANTED;
++    }
++
+     private SpecialRuntimePermUtils() {}
+ }
+-- 
+2.43.0
+

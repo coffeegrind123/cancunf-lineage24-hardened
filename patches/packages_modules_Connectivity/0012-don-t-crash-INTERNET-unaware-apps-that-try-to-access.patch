@@ -1,0 +1,49 @@
+From 1113b692bc5151d30417d3a7679debb646575722 Mon Sep 17 00:00:00 2001
+From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
+Date: Tue, 30 Aug 2022 12:27:52 +0300
+Subject: [PATCH] don't crash INTERNET-unaware apps that try to access
+ NsdManager
+
+Change-Id: I377957aec4d1b117227f7e259670a889e0d6ee1c
+---
+ .../src/android/net/nsd/NsdManager.java       | 23 +++++++++++--------
+ 1 file changed, 14 insertions(+), 9 deletions(-)
+
+diff --git a/framework-t/src/android/net/nsd/NsdManager.java b/framework-t/src/android/net/nsd/NsdManager.java
+index 6bcf69a38b..7bc407151b 100644
+--- a/framework-t/src/android/net/nsd/NsdManager.java
++++ b/framework-t/src/android/net/nsd/NsdManager.java
+@@ -1178,16 +1178,21 @@ public final class NsdManager {
+         // Instead of launching separate threads to handle tasks from the various instances.
+         mHandler = new ServiceHandler(ConnectivityThread.getInstanceLooper());
+ 
+-        try {
+-            INsdServiceConnector connector = service.connect(new NsdCallbackImpl(mHandler), CompatChanges.isChangeEnabled(
+-                    ENABLE_PLATFORM_MDNS_BACKEND), context.getPackageName());
+-            if (connector == null) {
+-                mService = createStubbedINsdServiceConnector();
+-            } else {
+-                mService = connector;
++        if (android.content.pm.SpecialRuntimePermAppUtils.isInternetCompatEnabled()) {
++            // INsdManager#connect() enforces INTERNET permission
++            mService = createStubbedINsdServiceConnector();
++        } else {
++            try {
++                INsdServiceConnector connector = service.connect(new NsdCallbackImpl(mHandler), CompatChanges.isChangeEnabled(
++                        ENABLE_PLATFORM_MDNS_BACKEND), context.getPackageName());
++                if (connector == null) {
++                    mService = createStubbedINsdServiceConnector();
++                } else {
++                    mService = connector;
++                }
++            } catch (RemoteException e) {
++                throw new RuntimeException("Failed to connect to NsdService");
+             }
+-        } catch (RemoteException e) {
+-            throw new RuntimeException("Failed to connect to NsdService");
+         }
+ 
+         // Only proactively start the daemon if the target SDK < S AND platform < V, For target
+-- 
+2.43.0
+
