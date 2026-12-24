@@ -136,6 +136,12 @@ TEST(DnsFilterFilesTest, Lifecycle) {
     EXPECT_EQ(kBlocked, check("good.com"));
     EXPECT_FALSE(contains(dump(false), "error"));
 
+    // The app reads the status right after it replaced the list, often within the interval.
+    waitForReload();
+    check("example.com");
+    replace("list", build(true, {"good.com", "two.com"}));
+    EXPECT_TRUE(contains(dump(false), "list: block=2")) << "a dump must not show the old list";
+
     const std::string log = dump(true);
     EXPECT_TRUE(contains(log, " 10123 1 www.shop.com t.ads.com\n")) << log;
     EXPECT_TRUE(contains(log, " 10123 2 other.com -\n")) << log;
