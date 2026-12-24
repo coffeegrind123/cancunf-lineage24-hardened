@@ -74,6 +74,7 @@ Run by the agent, after the owner approves the build:
    - Run `build/gmscompat-config-check.py` in the build container. Every class and method the synced GmsCompatConfig names must exist, or GmsCompat rejects its config on our userdebug build and can't start ([06-gmscompat-port.md](06-gmscompat-port.md)).
 5. **Build and sign.**
    - `build/zram.sh on` (after any VM restart; check with `build/zram.sh status`).
+   - [`build/preflight.sh`](../build/preflight.sh) first. It compiles the modules whose source changed since the last good build, and the full build reuses the results. Without it a full build reaches a broken module hours in: build 71's PackageInstaller compile takes 3 s and failed 3.3 h into the run. After a good full build, run `build/preflight.sh record`; with nothing recorded, pass that build's start time with `--since`. It names the changed files it has no target for: add a rule to [`build/preflight.py`](../build/preflight.py). After a sync, `preflight.py check` lists table entries that `out/` has no trace of.
    - `TARGET=target-files-package build/build.sh`. Analysis needs about 8 GB of RAM plus up to ~9 GiB of compressed zram pool (default cap 12G); see "Build host memory" below.
      - Launch it detached (`setsid nohup build/build.sh > log 2>&1 < /dev/null &`) when the caller may be killed: `docker run` forwards a signal to its parent into the build container, so a build can die with its shell.
      - `MFLAGS=-k` keeps going after the first error, so one run lists every compile error.
