@@ -1,0 +1,83 @@
+From 7bef4a318f97539d1f921642ca69578890fec404 Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Thu, 24 Dec 2026 07:20:33 +0000
+Subject: [PATCH] Updater: Find the update to install automatically
+
+The automatic install read the update list back from the database, which
+doesn't store whether an update is online, so every update looked
+offline and none was ever installed.
+
+Change-Id: I2a3a79b3c60a301204f5adb20979be52cce0f817
+---
+ .../updater/controller/UpdaterController.java        | 12 ++++++++++--
+ .../lineageos/updater/updatescheck/AutoInstaller.kt  | 12 ++++++++++--
+ 2 files changed, 20 insertions(+), 4 deletions(-)
+
+diff --git a/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java b/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java
+index 00cb1ed..e6c7ca1 100644
+--- a/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java
++++ b/app/src/main/java/org/lineageos/updater/controller/UpdaterController.java
+@@ -77,11 +77,19 @@ public class UpdaterController {
+         new Thread(() -> {
+             Utils.cleanupDownloadsDir(context, userPreferencesRepository);
+             for (Update update : mUpdatesLocalDataSource.getUpdates()) {
+-                addUpdate(update, false);
++                addSavedUpdate(update);
+             }
+         }).start();
+     }
+ 
++    // An automatic install may add its update before the saved ones are loaded; loading them must
++    // not mark that update offline again.
++    private synchronized void addSavedUpdate(Update update) {
++        if (!mDownloads.containsKey(update.getDownloadId())) {
++            addUpdate(update, false);
++        }
++    }
++
+     private static class DownloadEntry {
+         Update mUpdate;
+         DownloadClient mDownloadClient;
+@@ -356,7 +364,7 @@ public class UpdaterController {
+         mUpdatesLocalDataSource.addUpdate(localUpdate);
+     }
+ 
+-    public boolean addUpdate(final Update updateInfo, boolean availableOnline) {
++    public synchronized boolean addUpdate(final Update updateInfo, boolean availableOnline) {
+         Log.d(TAG, "Adding download: " + updateInfo.getDownloadId());
+         if (mDownloads.containsKey(updateInfo.getDownloadId())) {
+             Log.d(TAG, "Download (" + updateInfo.getDownloadId() + ") already added");
+diff --git a/app/src/main/java/org/lineageos/updater/updatescheck/AutoInstaller.kt b/app/src/main/java/org/lineageos/updater/updatescheck/AutoInstaller.kt
+index 492dc6d..245608f 100644
+--- a/app/src/main/java/org/lineageos/updater/updatescheck/AutoInstaller.kt
++++ b/app/src/main/java/org/lineageos/updater/updatescheck/AutoInstaller.kt
+@@ -46,9 +46,14 @@ object AutoInstaller {
+ 
+         val streamUpdates = prefs.getStreamUpdates()
+         val failedIncrementals = IncrementalFallback.failedTargets(application)
+-        val update = application.updatesRepository.getLocalUpdates()
++        // The database doesn't store isAvailableOnline. The check that just ran removed every
++        // update the feed no longer has, so what still has a URL is online.
++        val onlineUpdates = application.updatesRepository.getLocalUpdates()
++            .filter { it.downloadUrl != null }
++            .map { it.withAvailableOnline(true) }
++        val update = onlineUpdates
+             .filter {
+-                it.isAvailableOnline && InstallUtils.canInstall(it) &&
++                InstallUtils.canInstall(it) &&
+                         InstallUtils.canStreamUpdate(it, streamUpdates)
+             }
+             .sortedWith(
+@@ -63,6 +68,9 @@ object AutoInstaller {
+ 
+         Log.i(TAG, "installing ${update.name} automatically")
+         controller.addUpdate(update)
++        // addUpdate() keeps an entry loaded from the database offline, and the service refuses
++        // to stream an offline update
++        controller.setUpdatesAvailableOnline(onlineUpdates.map { it.downloadId }, false)
+         application.startService(Intent(application, UpdaterService::class.java).apply {
+             action = UpdaterService.ACTION_INSTALL_UPDATE
+             putExtra(UpdaterService.EXTRA_DOWNLOAD_ID, update.downloadId)
+-- 
+2.43.0
+

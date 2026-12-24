@@ -1,0 +1,36 @@
+From caa4de3e22a132897a37a8b696b6eaf78fb95c6f Mon Sep 17 00:00:00 2001
+From: lineage-build <build@localhost>
+Date: Thu, 24 Dec 2026 07:20:34 +0000
+Subject: [PATCH] Updater: Apply the check interval to a check already
+ scheduled
+
+The default interval went from a week to 6 hours, but a phone that had
+the weekly check scheduled kept it, while its settings showed 6 hours.
+
+Change-Id: I24544ba7724b199631789152e02106ee7188776c
+---
+ .../org/lineageos/updater/updatescheck/UpdatesCheckWorker.kt  | 4 +++-
+ 1 file changed, 3 insertions(+), 1 deletion(-)
+
+diff --git a/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheckWorker.kt b/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheckWorker.kt
+index b5ab07b..32dbae5 100644
+--- a/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheckWorker.kt
++++ b/app/src/main/java/org/lineageos/updater/updatescheck/UpdatesCheckWorker.kt
+@@ -122,11 +122,13 @@ class UpdatesCheckWorker(
+                 val prefs =
+                     (context.applicationContext as UpdaterApplication).userPreferencesRepository
+                 if (prefs.getPeriodicCheckEnabled()) {
++                    // UPDATE, not KEEP: a check scheduled by an older version keeps that version's
++                    // interval otherwise. It doesn't restart the current period.
+                     enqueuePeriodicCheck(
+                         context,
+                         prefs.getCheckInterval(),
+                         periodicConstraints(prefs),
+-                        ExistingPeriodicWorkPolicy.KEEP
++                        ExistingPeriodicWorkPolicy.UPDATE
+                     )
+                 }
+             }
+-- 
+2.43.0
+
