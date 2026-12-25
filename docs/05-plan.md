@@ -702,7 +702,7 @@ Every app gets two more switches on its permissions page. **Network** is Android
 
 | Project | GrapheneOS commits | Change |
 |---|---|---|
-| `frameworks_base` | `b1fc9e346d`, `ead3c0cd36`, `83205bcc3a`, `c159462f7b`, `814d776c8b`, `9ab621aa7c` | the two permissions, compatibility for apps that expect Network, jobs that need a network, the notification, the install checkbox |
+| `frameworks_base` | `b1fc9e346d`, `ead3c0cd36`, `83205bcc3a`, `c159462f7b`, `814d776c8b`, `4a2c4fa706`, `9ab621aa7c` | the two permissions, compatibility for apps that expect Network, jobs that need a network, the notification, the install checkbox |
 | `frameworks_base` | ours | the update step below |
 | `frameworks_native` | `c3636ec0b4`, `f7ea87fb3a`, `920affc04a`, `f1457faa52`, `6c03d26b7e` | the sensor service checks the permission |
 | `frameworks_av` (new project) | `6b1071a162`, `7d2e099613` | media played for an app needs that app's Network permission |

@@ -1,4 +1,4 @@
-From ce998cdb741862adbc377f07b0f26f06ba67debe Mon Sep 17 00:00:00 2001
+From 54174c3eaa8c5d47e1bbfb92f088deca2b277832 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Wed, 7 Jan 2026 18:15:30 +0000
 Subject: [PATCH] add app install dialog checkbox for skipping INTERNET perm

@@ -1,4 +1,4 @@
-From 124f7fd0e61ec400e2b172e31e62e230ffd95678 Mon Sep 17 00:00:00 2001
+From 6a9edf7534c840c5ccfb2e7702bcb7c42e01b8e4 Mon Sep 17 00:00:00 2001
 From: Dmitry Muhomor <muhomor.dmitry@gmail.com>
 Date: Mon, 7 Dec 2026 03:46:50 +0000
 Subject: [PATCH] fix padding of the blocked sensor card in permission app

@@ -1,4 +1,4 @@
-From a54d49b7235f993f4de952ccf563dabaa5d447e3 Mon Sep 17 00:00:00 2001
+From d3eea03593ba6b7bdb1ceac9922141a8671dd9b9 Mon Sep 17 00:00:00 2001
 From: lineage-build <build@localhost>
 Date: Wed, 23 Dec 2026 22:03:17 +0000
 Subject: [PATCH] permission: grant special runtime permissions to installed
