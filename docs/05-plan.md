@@ -696,7 +696,7 @@ Settings › Security & privacy › Exploit protection gets three timeouts, each
 
 ### C4: Network and Sensors permissions (2026-12-24, build 71)
 
-**Status: ported, not built. Nothing of it has run.**
+**Status: ported, for build 71. Most of it has compiled (2026-12-24); PermissionController and PackageInstaller failed and are fixed, the fixes not yet compiled. Nothing of it has run.**
 
 Every app gets two more switches on its permissions page. **Network** is Android's `INTERNET`, which apps otherwise get at install and can't lose. **Sensors** (`OTHER_SENSORS`) covers the sensors Android has no permission for: movement, compass, barometer and the like. Both are allowed by default, as on GrapheneOS. The install dialog has a checkbox to install an app without Network. Settings has a switch to stop allowing Sensors for new apps, and an app that is denied sensors causes a notification.
 
